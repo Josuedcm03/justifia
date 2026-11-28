@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { createFakeBackupStore, createFakeSnapshotReader } from "./fakes";
+import {
+  createFakeBackupStore,
+  createFakeDocumentSource,
+  createFakeSnapshotReader,
+} from "./fakes";
 
 async function drain(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader();
@@ -118,5 +122,40 @@ describe("createFakeBackupStore", () => {
       { op: "list", prefix: "k" },
       { op: "delete", keys: ["k"] },
     ]);
+  });
+});
+
+describe("createFakeDocumentSource", () => {
+  it("streams a stored text and records the read", async () => {
+    const source = createFakeDocumentSource({ "intake/1/a.pdf": "hello" });
+
+    const stream = await source.stream("intake/1/a.pdf");
+
+    expect(await drain(stream!)).toBe("hello");
+    expect(source.calls).toEqual(["intake/1/a.pdf"]);
+  });
+
+  it("returns null for a pathname it does not hold, and still records the read", async () => {
+    const source = createFakeDocumentSource({ "intake/1/a.pdf": "hello" });
+
+    expect(await source.stream("intake/1/missing.pdf")).toBeNull();
+    expect(source.calls).toEqual(["intake/1/missing.pdf"]);
+  });
+
+  it("throws the error it was given for a pathname", async () => {
+    const source = createFakeDocumentSource({
+      "intake/1/a.pdf": new Error("store down"),
+    });
+
+    await expect(source.stream("intake/1/a.pdf")).rejects.toThrow("store down");
+  });
+
+  it("records the pathnames whose stream was cancelled unread", async () => {
+    const source = createFakeDocumentSource({ a: "x", b: "y" });
+
+    await (await source.stream("a"))!.cancel();
+    await drain((await source.stream("b"))!);
+
+    expect(source.cancelled).toEqual(["a"]);
   });
 });
