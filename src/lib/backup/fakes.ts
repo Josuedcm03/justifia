@@ -1,4 +1,9 @@
-import type { BackupStore, BackupTable, SnapshotReader } from "./ports";
+import type {
+  BackupStore,
+  BackupTable,
+  DocumentSource,
+  SnapshotReader,
+} from "./ports";
 
 // Test doubles for the backup ports. No `server-only`, no network, no database:
 // importable from any test. Not used by production code.
@@ -124,6 +129,44 @@ export function createFakeBackupStore(): FakeBackupStore {
     async delete(keys) {
       calls.push({ op: "delete", keys: [...keys] });
       for (const key of keys) objects.delete(key);
+    },
+  };
+}
+
+export type FakeDocumentSource = DocumentSource & {
+  /** Every pathname asked for, in order. */
+  calls: string[];
+  /** Pathnames whose stream was cancelled before being read to the end. */
+  cancelled: string[];
+};
+
+/**
+ * In-memory production store: a text is the body, an `Error` is thrown when the
+ * pathname is read, and a pathname that is not listed is absent (`null`).
+ */
+export function createFakeDocumentSource(
+  objects: Record<string, string | Error>,
+): FakeDocumentSource {
+  const calls: string[] = [];
+  const cancelled: string[] = [];
+
+  return {
+    calls,
+    cancelled,
+    async stream(pathname) {
+      calls.push(pathname);
+      const found = objects[pathname];
+      if (found === undefined) return null;
+      if (found instanceof Error) throw found;
+      return new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(found));
+          controller.close();
+        },
+        cancel() {
+          cancelled.push(pathname);
+        },
+      });
     },
   };
 }

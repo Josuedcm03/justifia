@@ -255,6 +255,13 @@ verified restore, manual steps included, at most 4 hours; data loss, the failure
 instant minus the header snapshot instant, at most 24 hours; counts equal to the
 footer; document SHA-256 matching. Failing any bound MUST mean RNF-08 is not met.
 
+Documents already missing at the source when the backup ran (reported by the
+run as missing) are a pre-existing finding, not a drill failure. The drill MUST
+show that every document copied to the backup is restored with a matching
+SHA-256, and that the restore's missing count equals the backup run's missing
+count. Owner decision 2026-11-28: production holds two document rows from
+before 2026-11-14 with no blob in any store; the thesis declares them as found.
+
 #### Scenario: Drill within bounds `[PG]`
 
 - GIVEN a backup with snapshot instant S, a failure instant F and a drill start and end
@@ -266,3 +273,9 @@ footer; document SHA-256 matching. Failing any bound MUST mean RNF-08 is not met
 - GIVEN a drill whose loss is 25 hours
 - WHEN the report is evaluated
 - THEN RNF-08 is recorded as not met
+
+#### Scenario: Documents missing at the source
+
+- GIVEN a backup run that reported 2 documents missing at the source and copied the rest
+- WHEN the drill restores that backup
+- THEN every copied document is restored with a matching SHA-256, the restore reports 2 missing, and the drill is evaluated on the bounds alone
