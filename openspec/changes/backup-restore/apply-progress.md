@@ -223,3 +223,14 @@ A read-only query on production found 3 `DocumentoRespaldo` rows. Two were creat
 - Deleting the two rows in production was rejected, because it writes to production and leaves an audit trace.
 
 Spec BK-9 and task 6.7 were amended. No code change is needed.
+
+## Release A pre-merge checks (2026-11-28, tracker 92cde11)
+
+- 3.1: the tracker holds slices 1 and 2 (PRs 186 and 187, both merge commits) and contains origin/main 0c3edfb.
+- 3.2 and 3.3: sdd-verify scoped to Release A (BK-1 to BK-6, DR-11) returned PASS WITH WARNINGS, with 0 critical findings. Gates: 426 files / 11817 tests, typecheck, eslint (0 errors), build. Safety checks (a) to (g) hold. The native envelope reads `fail` only because BK-7 to BK-9 are pending; see verify-report.md.
+- 3.4: the owner confirmed on 2026-11-28, with screenshots:
+  - 0.4: usage checked.
+  - 0.5: `backup-blob` is private, in CLE1, and a separate store. Its store id is `BACKUP_BLOB_STORE_ID`, different from the production store `justifia-production-blob` in IAD1.
+  - 0.6: `BACKUP_BLOB_READ_WRITE_TOKEN` is set, and its connection was set to Production only.
+
+  This resolves verify warning W1 (token distinctness checked by bytes only) for Release A: the two tokens belong to different stores.
