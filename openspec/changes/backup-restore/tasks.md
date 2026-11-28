@@ -115,7 +115,7 @@ Decision flags for the owner before apply: D1 pre-approve `size:exception` up to
 - [x] 1.12 GREEN `src/lib/backup/rotation.ts`. Spec: BK-3. Verify: T(lib/backup/rotation) passes.
 - [x] 1.13 REFACTOR and gates G; commit unit 4 "feat(backup): select the copies beyond the newest seven". Spec: BK-3. Verify: "git show --stat HEAD" lists rotation and its test only.
 - [x] 1.14 Slice 1 close: GS, measure against the tracker and record (design 830); over 1000 follows the stop line (owner decides cut or `size:exception` before 1.15). Spec: process. Verify: all green; figure recorded in `openspec/changes/backup-restore/apply-progress.md`.
-- [ ] 1.15 Push the branch, open the PR to the tracker (base "feat/backup-restore", body "PR 1 of 4 (export and rotation); nothing calls it yet"), confirm the PR checks are green, and merge it under the approval of task 0.2 with a merge commit; keep the branch. Spec: process. Verify: the diff shows only this slice.
+- [x] 1.15 Push the branch, open the PR to the tracker (base "feat/backup-restore", body "PR 1 of 4 (export and rotation); nothing calls it yet"), confirm the PR checks are green, and merge it under the approval of task 0.2 with a merge commit; keep the branch. Spec: process. Verify: the diff shows only this slice.
 
 ## Phase 2: Slice 2, documents and cron route (PR 2, units 5 to 9, about 900; BK-1, BK-4, BK-6, DR-11; RNF-08, RNF-01, RNF-04, RN-27)
 
