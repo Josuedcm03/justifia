@@ -28,7 +28,7 @@ Owner-reported facts, recorded without any value (no token, id or key was read o
 | ---- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0.2  | done  | Decisions D1 to D5, the budget, ask-on-risk with feature-branch-chain, slice PR merges and the explicit-yes rule are recorded above (2026-11-28).                                                              |
 | 0.3  | done  | Baseline from the slice 1 close run: 420 files, 11707 tests green, on the code of the tracker (slice 1 tip db1781d is the tracker code). Slice 2 close: 426 files, 11817 tests.                                |
-| 0.4  | OPEN  | Needs the owner's Blob usage and plan limit for the production store (storage and operations); not provided. Headroom for one more copy of the production documents plus seven gzipped snapshots is unchecked. |
+| 0.4  | DONE  | Owner screenshot 2026-11-28: production store "justifia-production-blob" (private, region IAD1, created Nov 14): storage 136 kB of 1 GB, simple operations 9 of 10k, advanced operations 23 of 2k, data transfer 272 kB of 10 GB. Ample headroom for the mirror and seven snapshots. Backup store "backup-blob" is in CLE1, a different region from the source. The backup connection was set to Production only from the store Projects tab (owner, 2026-11-28); "BLOB_READ_WRITE_TOKEN" (Production, added Nov 14) is unchanged. |
 | 0.5  | done  | Store exists, private (owner-reported), separate from the production store. Deviation: connected with prefix "BACKUP_" (see above).                                                                            |
 | 0.6  | done  | Variable name set by the owner. Production environment only and "sensitive" are owner-reported by the task text, not verified by apply. Task 3.4 re-confirms before Release A.                                 |
 
@@ -212,3 +212,14 @@ Design estimate was 900; the slice is over the 1000 budget and over the 1500 pre
 - The mirror hands each source stream to the backup `put` as a stream; the real `@vercel/blob` `put` with a `ReadableStream` is proven only by the owner-run first backup (task 3.8), not by the unit tests (SDK mocked).
 - The store was connected with the prefix "BACKUP_" instead of created apart (task 0.5): confirm in Vercel that "BLOB_READ_WRITE_TOKEN" still points at the production store. Task 0.4 (usage and limits) is still open.
 - Windows working tree is CRLF: git normalizes to LF on commit; prettier and eslint run with `endOfLine: auto`, as required.
+
+## Owner decision: documents missing at the source (2026-11-28)
+
+A read-only query on production found 3 `DocumentoRespaldo` rows. Two were created before 2026-11-14 and have no `HuellaSha256`. They have no blob in any store, because of the store swap of 2026-11-14. The owner approved this handling:
+
+- The first backup reports them as missing at the source. This is a pre-existing finding, not caused by this change.
+- The drill passes when two things hold. Every copied document is restored with a matching SHA-256. The restore's missing count equals the backup run's missing count, expected to be 2.
+- The thesis declares the finding.
+- Deleting the two rows in production was rejected, because it writes to production and leaves an audit trace.
+
+Spec BK-9 and task 6.7 were amended. No code change is needed.
