@@ -29,6 +29,12 @@ export interface BackupStore {
   delete(keys: readonly string[]): Promise<void>;
 }
 
+/** The production document store, read-only: the mirror copies from it. */
+export interface DocumentSource {
+  /** Body of a stored file, or null if it is not there. */
+  stream(pathname: string): Promise<ReadableStream<Uint8Array> | null>;
+}
+
 /** Reads one consistent snapshot of the database (one transaction). */
 export interface SnapshotReader {
   /** `now()` of the snapshot transaction, as an ISO instant. */
@@ -38,3 +44,17 @@ export interface SnapshotReader {
   /** One page of a table as `to_jsonb(row)::text`, ordered by `orderBy`. */
   page(table: BackupTable, limit: number, offset: number): Promise<string[]>;
 }
+
+/** Runs `read` against one snapshot; the snapshot ends when `read` settles. */
+export type WithSnapshot = <T>(
+  read: (reader: SnapshotReader) => Promise<T>,
+) => Promise<T>;
+
+/** What a backup run needs, wired once by `deps.ts` and faked in tests. */
+export type BackupDeps = {
+  withSnapshot: WithSnapshot;
+  /** The private backup store (explicit token). */
+  backup: BackupStore;
+  /** The production document store, for the mirror's reads. */
+  source: DocumentSource;
+};

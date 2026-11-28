@@ -29,6 +29,10 @@ const envSchema = z.object({
   // cron route assert them at use (justification-intake D1, D10).
   BLOB_READ_WRITE_TOKEN: optionalSecret(1),
   CRON_SECRET: optionalSecret(16),
+  // Token of the SEPARATE private backup store (backup-restore BK-4, BK-6).
+  // Optional so builds and tests need no store; the backup route answers
+  // `not_configured` and touches nothing while it is unset.
+  BACKUP_BLOB_READ_WRITE_TOKEN: optionalSecret(1),
   // Teacher remission mail (teacher-remission TR-9). Optional so builds and
   // tests need no provider; the Resend adapter asserts both at send time and
   // a missing value leaves the remission `pendiente`.

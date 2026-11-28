@@ -45,6 +45,34 @@ describe("env (justification-intake D1, D10)", () => {
   });
 });
 
+describe("env BACKUP_BLOB_READ_WRITE_TOKEN (backup-restore BK-4, BK-6)", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("exposes the backup store token when set, apart from the production token", async () => {
+    const env = await loadEnv({
+      BACKUP_BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_backup_placeholder",
+      BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_placeholder",
+    });
+    expect(env.BACKUP_BLOB_READ_WRITE_TOKEN).toBe(
+      "vercel_blob_rw_backup_placeholder",
+    );
+    expect(env.BLOB_READ_WRITE_TOKEN).toBe("vercel_blob_rw_placeholder");
+  });
+
+  it("is optional: unset or empty never throws at import (builds and tests need no store)", async () => {
+    const unset = await loadEnv({ BACKUP_BLOB_READ_WRITE_TOKEN: undefined });
+    expect(unset.BACKUP_BLOB_READ_WRITE_TOKEN).toBeUndefined();
+
+    const empty = await loadEnv({ BACKUP_BLOB_READ_WRITE_TOKEN: "" });
+    expect(empty.BACKUP_BLOB_READ_WRITE_TOKEN).toBeUndefined();
+  });
+});
+
 describe("env mail settings (teacher-remission TR-9)", () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
