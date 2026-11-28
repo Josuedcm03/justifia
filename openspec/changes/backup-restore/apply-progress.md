@@ -1,0 +1,236 @@
+# Apply progress: backup-restore (RNF-08)
+
+Mode: Strict TDD (vitest). Artifact store: hybrid. Delivery: ask-on-risk, feature-branch-chain (tracker "feat/backup-restore").
+
+## Owner decisions (2026-11-28)
+
+Recorded from the owner's answers to the forecast flags of `tasks.md`:
+
+| Flag | Decision                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1   | Slices 1 to 3 are pre-approved up to 1500 changed lines each (above the 1000 budget). Over 1500 the apply stops and reports.               |
+| D2   | Slice PRs merge into the tracker when the gates are green, stopping after each slice.                                                      |
+| D3   | Two releases to main, each with the owner's explicit yes: A (S1 + S2) on Sunday 2026-11-29; B (S3 + S4) after the drill.                   |
+| D4   | The round trip uses two extra empty databases inside the drill Neon project, created with the owner's yes; the drill database stays empty. |
+| D5   | A document with no backup object is counted and reported without stopping the restore; the drill requires zero missing.                    |
+
+Standing rules unchanged: merging to "main", Neon commands, Blob store changes and deletions always need an explicit yes for that exact action.
+
+## Phase 0: owner facts and baseline (2026-11-28)
+
+Owner-reported facts, recorded without any value (no token, id or key was read or received):
+
+- The owner created the private Blob store "backup-blob" in region CLE1 (task 0.5).
+- The owner set "BACKUP_BLOB_READ_WRITE_TOKEN" in the Vercel project (task 0.6).
+- The store was connected to the project with the prefix "BACKUP_" (not created apart and left unconnected as task 0.5 words it). The prefix keeps the production "BLOB_READ_WRITE_TOKEN" untouched, but it also created "BACKUP_BLOB_STORE_ID" and "BACKUP_BLOB_WEBHOOK_PUBLIC_KEY". The code reads only the token; the other two are unused.
+
+| Task | State | Evidence                                                                                                                                                                                                       |
+| ---- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2  | done  | Decisions D1 to D5, the budget, ask-on-risk with feature-branch-chain, slice PR merges and the explicit-yes rule are recorded above (2026-11-28).                                                              |
+| 0.3  | done  | Baseline from the slice 1 close run: 420 files, 11707 tests green, on the code of the tracker (slice 1 tip db1781d is the tracker code). Slice 2 close: 426 files, 11817 tests.                                |
+| 0.4  | DONE  | Owner screenshot 2026-11-28: production store "justifia-production-blob" (private, region IAD1, created Nov 14): storage 136 kB of 1 GB, simple operations 9 of 10k, advanced operations 23 of 2k, data transfer 272 kB of 10 GB. Ample headroom for the mirror and seven snapshots. Backup store "backup-blob" is in CLE1, a different region from the source. The backup connection was set to Production only from the store Projects tab (owner, 2026-11-28); "BLOB_READ_WRITE_TOKEN" (Production, added Nov 14) is unchanged. |
+| 0.5  | done  | Store exists, private (owner-reported), separate from the production store. Deviation: connected with prefix "BACKUP_" (see above).                                                                            |
+| 0.6  | done  | Variable name set by the owner. Production environment only and "sensitive" are owner-reported by the task text, not verified by apply. Task 3.4 re-confirms before Release A.                                 |
+
+Owner check suggested before Release A: after connecting a store with a prefix, confirm in the Vercel dashboard that "BLOB_READ_WRITE_TOKEN" still belongs to the production store and was not replaced. The route also answers `not_configured` if the two tokens are byte-equal.
+
+## Batch 1: Slice 1, export and rotation (tasks 1.0 to 1.14)
+
+Branch "feat/backup-restore-1-export", cut from the tracker at 795b667.
+
+### Completed tasks
+
+- [x] 1.0 Branch created from the tracker.
+- [x] 1.1 to 1.4 Unit 1 (ports, registry): commit 969df05.
+- [x] 1.5 to 1.7 Unit 2 (NDJSON format and parser): commit b7b5c38.
+- [x] 1.8 to 1.10 Unit 3 (export and fakes): commit 0c86914.
+- [x] 1.11 to 1.13 Unit 4 (rotation): commit db1781d.
+- [x] 1.14 Slice close: gates run and size recorded (see below). The size is OVER the 1500 pre-approval, so the owner decision (cut at a unit boundary or `size:exception`) is open before task 1.15.
+- [ ] 1.15 Not in this batch (the orchestrator pushes and opens the PR).
+
+### TDD Cycle Evidence
+
+| Task      | Test file                                                       | Layer | Safety net | RED                                                               | GREEN        | TRIANGULATE                                                                                                                                                                                                              | REFACTOR                                                                                                          |
+| --------- | --------------------------------------------------------------- | ----- | ---------- | ----------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| 1.1       | none (types only)                                               | n/a   | N/A (new)  | Skipped: no behavior, per task text                               | `tsc` passes | Triangulation skipped: type declarations only                                                                                                                                                                            | Prettier applied                                                                                                  |
+| 1.2/1.3   | `src/lib/backup/registry.test.ts`                               | Unit  | N/A (new)  | Written first; failed: module "./registry" not found              | 11/11 pass   | 11 cases: real inventory, injected table, two missing tables, FK order (over 20 references checked), composite keys, identity (concrete tables plus full scan), ordering rules, self-reference, cycle, outside reference | Prettier; one type-predicate fix (`Record<string, unknown>` cast)                                                 |
+| 1.5/1.6   | `src/lib/backup/format.test.ts`                                 | Unit  | N/A (new)  | Written first; failed: module "./format" not found                | 22/22 pass   | line shapes, key date (UTC and Managua), hash vs independent SHA-256, valid parse, empty table, 9 refusals (one per check)                                                                                               | Prettier                                                                                                          |
+| 1.8/1.9   | `src/lib/backup/export.test.ts`, `src/lib/backup/fakes.test.ts` | Unit  | N/A (new)  | Written first; failed: modules "./fakes" and "./export" not found | 16 + 8 pass  | 2500 rows (3 pages), exactly 1000 rows (2 pages), empty table, real registry order, footer vs independent hash, round trip, document list (typed, NULL type, missing pathname), no leak (error and console)              | Prettier; one test fixture fixed (document row needed a pathname, the implementation fails closed on its absence) |
+| 1.11/1.12 | `src/lib/backup/rotation.test.ts`                               | Unit  | N/A (new)  | Written first; failed: module "./rotation" not found              | 9/9 pass     | 8 keys, 10 keys, 7 or fewer, shuffled order, months and years, foreign keys and impossible dates, duplicates, keep 0                                                                                                     | Prettier                                                                                                          |
+
+### Test Summary
+
+- Tests written: 66 (registry 11, format 22, fakes 8, export 16, rotation 9). All pass.
+- Layers: Unit (66). No Integration or E2E in this slice.
+- Pure functions created: `buildRegistry`, `assertRegistryComplete`, `schemaTables`, `encodeHeader`, `encodeRow`, `encodeFooter`, `snapshotKey`, `bodyHash`, `createBodyHasher`, `parseSnapshot`, `expiredKeys`.
+- Approval tests: none (no refactoring of existing code; no existing file edited).
+
+### Work Unit Evidence
+
+| Unit                | Focused test command and result                                                                                         | Runtime harness                                           | Rollback boundary                      |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------- |
+| 1 (ports, registry) | `DATABASE_URL=postgres://u:p@localhost:5432/x npx vitest run src/lib/backup/registry.test.ts`: 1 file, 11 tests passed  | N/A: pure module over the schema                          | Revert 969df05; nothing imports it yet |
+| 2 (format)          | `... npx vitest run src/lib/backup/format.test.ts`: 22 passed                                                           | N/A: pure                                                 | Revert b7b5c38                         |
+| 3 (export, fakes)   | `... npx vitest run src/lib/backup/export src/lib/backup/fakes`: 2 files, 24 passed (before the extra test; now 16 + 8) | N/A: fake reader; the real snapshot is proven in task 5.8 | Revert 0c86914                         |
+| 4 (rotation)        | `... npx vitest run src/lib/backup/rotation.test.ts`: 9 passed                                                          | N/A: pure selection                                       | Revert db1781d                         |
+
+### Gates
+
+Per unit (G): focused run, `npx next typegen` then `npm run typecheck`, eslint over `src/lib/backup` with the prettier endOfLine "auto" rule, `npx prettier --check src/lib/backup --end-of-line auto`: all green after each unit.
+
+Slice close (GS), run on the branch tip db1781d:
+
+| Gate                                                                           | Result                                                                      |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `DATABASE_URL=postgres://u:p@localhost:5432/x npm test`                        | 420 files, 11707 tests passed                                               |
+| `npx next typegen` and `npm run typecheck`                                     | exit 0, no errors                                                           |
+| `npx eslint --rule '{"prettier/prettier":["error",{"endOfLine":"auto"}]}' src` | 0 errors, 1 warning (pre-existing `SidebarGroupLabel` in `app-sidebar.tsx`) |
+| `npm run build` (dummy DATABASE_URL and AUTH_SECRET)                           | exit 0                                                                      |
+
+### Slice size
+
+`git diff --shortstat feat/backup-restore...HEAD` at db1781d (code only, before this docs commit): 11 files changed, 1628 insertions, 0 deletions. The `openspec`/`docs` exclusion of the task's numstat gives the same 1628 (the code commits touch neither).
+
+| Unit                             | Added lines |
+| -------------------------------- | ----------- |
+| 1 ports, registry, registry.test | 321         |
+| 2 format, format.test            | 483         |
+| 3 export, fakes, tests           | 710         |
+| 4 rotation, rotation.test        | 114         |
+| Total                            | 1628        |
+
+Design estimate was 830. The slice is over the 1000 budget and over the 1500 pre-approved by D1 (by 128). Without unit 4 the slice is 1514, still over 1500, so cutting unit 4 alone (the cut proposed by `tasks.md`) does not bring it under 1500. Why it cannot shrink: test files hold 969 lines against 659 of production and fakes code because each BK-2, BK-3 and BK-5 scenario has its own case plus triangulation; no test, comment or blank line was removed or compressed. The owner decides: `size:exception` for the slice, or cut at a unit boundary. Status: STOPPED for this decision before task 1.15.
+
+## Slice 1 deviations and notes
+
+- `src/lib/backup/fakes.test.ts` (new, 122 lines) is not listed in `tasks.md`. The fakes are test support code with behavior (sorted paging, recorded calls), so strict TDD asks for their own cases; it is committed with unit 3.
+- Empty table paging: the task text says "an empty table none". A reader cannot know a table is empty without asking, so an empty table takes one `page` call that returns zero rows and writes no line. A table of exactly 1000 rows takes two calls (the second returns zero). The 2500-row table takes three calls as specified.
+- Extra exports beyond the design list: `schemaTables`, `buildRegistry`, `assertRegistryComplete`, `BACKUP_REGISTRY` (registry); `SNAPSHOT_FORMAT`, `SnapshotFormatError` (with a `check` field), `createBodyHasher`, `ParsedSnapshot` (format); `BackupExportError`, `ExportResult`, `ExportedDocument` (export); `KEEP_COPIES` (rotation). `parseSnapshot` takes the decompressed text and returns `{ header, rows: Map<table, row[]>, footer }`.
+- `exportSnapshot` wraps any reader failure in `BackupExportError`: the message names the table and the class of the original error, never its text, so no row content can reach a log (BK-1). The original error is not attached as `cause`.
+- `exportSnapshot` fails closed on a `DocumentoRespaldo` row without a string pathname instead of skipping it.
+- The registry builder throws on a foreign key that points outside the given set (design only requires cycle detection); the real schema has none.
+- `drizzle-orm` typing: `Object.values(schema)` needs a `Record<string, unknown>` cast for the `is(x, PgTable)` type predicate.
+- Task 0.2 (owner decisions) is recorded above but its checkbox is left to the orchestrator; tasks 0.x were not assigned to this batch.
+- Design open question (`pg_get_serial_sequence` on the partitioned parent) is untouched: proven in task 5.8.
+
+## Slice 1 risks
+
+- Slice size over the pre-approved limit (see above); the PR must not be opened before the owner decides.
+- Windows working tree is CRLF: committed files are normalized to LF by git; prettier and eslint were run with `endOfLine: auto`, as required.
+
+## Batch 2: Slice 2, documents and cron route (tasks 2.0 to 2.17)
+
+Branch "feat/backup-restore-2-route" (named by the orchestrator; `tasks.md` says "2-cron"), cut from the tracker c46c2fa (slice 1 merged as PR 186) plus the docs commit 07e9863. Mode: Strict TDD.
+
+### Completed tasks
+
+- [x] 2.0 Branch created from the tracker (name differs from `tasks.md`, see deviations).
+- [x] 2.1 Next rule read and recorded (see "Next.js rule applied").
+- [x] 2.2 to 2.4 Unit 5 (token-explicit Blob adapter): commit 72c82dd.
+- [x] 2.5 to 2.7 Unit 6 (pg reader, deps, env): commit 441d2be.
+- [x] 2.8 to 2.10 Unit 7 (document mirror): commit e98ae9d.
+- [x] 2.11 to 2.13 Unit 8 (run orchestration): commit a1267b2.
+- [x] 2.14 to 2.16 Unit 9 (route, vercel.json, matrix row): commit c87c0f4.
+- [ ] 2.17 Gates and measurement done (below); NOT ticked because the slice is over the 1500 pre-approval and the owner decision (`size:exception` or cut) is not recorded. The orchestrator stops before 2.18.
+- [ ] 2.18 Not in this batch (the orchestrator pushes and opens the PR).
+
+### Next.js rule applied (task 2.1)
+
+Read `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/route.md`, `.../02-route-segment-config/maxDuration.md` and `01-getting-started/15-route-handlers.md` (Next 16.3.4). Rules applied: a route file exports named HTTP method functions taking a Web `Request` (only `GET` here; Next answers OPTIONS itself); `maxDuration` is route segment config and must be a literal `export const maxDuration = 300;` (no import or computed value); route handlers are not cached by default and `GET` is cached only by an opt-in config such as `dynamic = 'force-static'`, which this route does not use; runtime stays the default `nodejs`. The pattern of `src/app/api/cron/retention/route.ts` (and its test) was mirrored.
+
+### TDD Cycle Evidence
+
+| Task      | Test file                                                                                              | Layer | Safety net                                                | RED                                                                      | GREEN       | TRIANGULATE                                                                                                                                                                                                                                                                              | REFACTOR                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------ | ----- | --------------------------------------------------------- | ------------------------------------------------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 2.2/2.3   | `src/lib/backup/adapters/blob-backup-store.test.ts`                                                    | Unit  | N/A (new)                                                 | Written first; failed: module not found                                  | 17/17 pass  | put (bytes, offset view, stream, failure), get (200, null, 304), list (3 pages, empty), delete (1200, 500, empty), empty token, source scans                                                                                                                                             | Prettier; one test fixed (a comment matched the `server-only` scan; the scan now matches imports)       |
+| 2.5/2.6   | `src/lib/backup/adapters/pg-snapshot-reader.test.ts`, `src/lib/backup/deps.test.ts`, `src/env.test.ts` | Unit  | `env.test.ts` 34/34 before the edit                       | Written first; failed: modules not found, env expectation undefined      | 12 + 5 + 2  | reader: transaction config, now(), migration level (16 and empty), page SQL (single and composite key), 4 hostile identifiers; deps: unset, equal token, wiring, backup token only, production token unset; env: set, unset and empty                                                    | Prettier                                                                                                |
+| 2.8/2.9   | `src/lib/backup/mirror.test.ts`, `src/lib/backup/fakes.test.ts`                                        | Unit  | `fakes.test.ts` 8/8 before the edit                       | Written first; failed: module not found (fake source tests failed first) | 20 + 4 pass | copy and delete, present skipped, delete before copy, docs/ only, no empty delete, duplicates, sort, content types, cap 250 and next run, cap with missing and failures, deadline (at and 1 ms before), missing, throw, put failure, delete failure, dry run (counts equal, cancel, cap) | Prettier                                                                                                |
+| 2.11/2.12 | `src/lib/backup/run.test.ts`                                                                           | Unit  | N/A (new)                                                 | Written first; failed: module not found                                  | 10/10 pass  | order of calls, result shape, stored object, row count, eighth copy, upload failure, same-day overwrite, export failure, dry run vs real run, no leak                                                                                                                                    | Prettier; `// @vitest-environment node` added (the jsdom `Uint8Array` is not the base of a Node Buffer) |
+| 2.14/2.15 | `src/app/api/cron/backup/route.test.ts`, `src/lib/intake/vercel-config.test.ts`                        | Unit  | config 5/5; cron, route-coverage and matrix files 233/233 | Written first; failed: route missing, config 2 failed (3 jobs)           | 31 + 6 pass | 7 header variants, 7 identities, unset secret, dry without bearer, GET only, literal 300, run args, dry variants, counts-only body and log, document failures, not_configured (real and dry), generic 500, failure log, wiring throw; config: four jobs, order                           | Prettier                                                                                                |
+
+### Test Summary
+
+- Tests written or changed: 102 in this slice (blob 17, reader 12, deps 5, fakes +4, mirror 20, run 10, route 31, env +2, config +1), plus 8 cases the existing access matrix now runs for the new route (110 more tests than at the slice 1 close).
+- Layers: Unit (all). No Integration or E2E; the real snapshot, store and cron are proven in Phase 3 (owner-run).
+- Pure functions created: `mirrorDocuments`, `runBackup`; adapters `createBackupBlobStore` (over a mocked SDK) and `createPgSnapshotRunner` (over a database double).
+- Approval tests: none (existing files changed only to add behavior: `env.ts`, `vercel.json`, the matrix, `fakes.ts`, `ports.ts`).
+
+### Work Unit Evidence
+
+| Unit                   | Focused test command and result                                                                                                                                     | Runtime harness                                                                                               | Rollback boundary                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 5 (Blob adapter)       | `DATABASE_URL=postgres://u:p@localhost:5432/x npx vitest run src/lib/backup/adapters/blob-backup-store.test.ts`: 17 passed                                          | Task 3.8 (real store, owner-run)                                                                              | Revert 72c82dd; nothing calls it                                           |
+| 6 (reader, deps, env)  | `... npx vitest run src/env.test.ts src/lib/backup/adapters src/lib/backup/deps.test.ts`: 4 files, 70 passed                                                        | Task 3.7 dry run (owner-run)                                                                                  | Revert 441d2be; the env variable is optional                               |
+| 7 (mirror)             | `... npx vitest run src/lib/backup/mirror.test.ts src/lib/backup/fakes.test.ts`: 2 files, 32 passed                                                                 | Task 3.8                                                                                                      | Revert e98ae9d                                                             |
+| 8 (run)                | `... npx vitest run src/lib/backup/run`: 10 passed                                                                                                                  | Task 3.8                                                                                                      | Revert a1267b2                                                             |
+| 9 (route, config, row) | `... npx vitest run src/lib/intake/vercel-config.test.ts src/app/api/cron src/app/route-coverage.test.ts src/app/access-matrix.routes.test.ts`: 8 files, 273 passed | Task 3.7 (owner curl) and 3.9 (Vercel cron list); `npm run build` lists `/api/cron/backup` as a dynamic route | Revert c87c0f4: removes the route and the cron entry; the store may remain |
+
+### Gates
+
+Per unit (G): focused run, `npx next typegen` then `npm run typecheck`, eslint over the touched files with the prettier endOfLine "auto" rule, `npx prettier --check <touched files> --end-of-line auto`: green after each unit.
+
+Slice close (GS), on the branch tip c87c0f4:
+
+| Gate                                                                           | Result                                                                      |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `DATABASE_URL=postgres://u:p@localhost:5432/x npm test`                        | 426 files, 11817 tests passed                                               |
+| `npx next typegen` and `npm run typecheck`                                     | exit 0, no errors                                                           |
+| `npx eslint --rule '{"prettier/prettier":["error",{"endOfLine":"auto"}]}' src` | 0 errors, 1 warning (pre-existing `SidebarGroupLabel` in `app-sidebar.tsx`) |
+| `npm run build` (dummy DATABASE_URL and AUTH_SECRET)                           | exit 0; `/api/cron/backup` listed as a dynamic route                        |
+
+### Slice size
+
+`git diff --shortstat feat/backup-restore...HEAD` at c87c0f4: 21 files changed, 2086 insertions, 5 deletions (includes one line of the docs commit 07e9863). Code only (`-- . ':(exclude)openspec' ':(exclude)docs'`): 20 files, 2085 insertions, 4 deletions = 2089 changed lines. Tests are 1607 added lines, production code 478.
+
+| Unit                                                 | Added | Deleted |
+| ---------------------------------------------------- | ----- | ------- |
+| 5 blob adapter and test (72c82dd)                    | 334   | 0       |
+| 6 reader, deps, env, ports and tests (441d2be)       | 444   | 0       |
+| 7 mirror, fakes and tests (e98ae9d)                  | 630   | 2       |
+| 8 run and test (a1267b2)                             | 327   | 0       |
+| 9 route, test, config, matrix, vercel.json (c87c0f4) | 350   | 2       |
+
+Design estimate was 900; the slice is over the 1000 budget and over the 1500 pre-approved by D1 (by 589). Without unit 9 (the cut `tasks.md` proposes) it is 1737, still over 1500; without units 8 and 9 it is 1410. Why it cannot shrink: the BK-1, BK-2, BK-3, BK-4 and BK-6 scenarios each have their own case plus triangulation (the mirror alone has 20 cases for the cap, deadline, missing, failure and dry-run branches, and the route has a 7-identity matrix and 7 header variants); no test, comment or blank line was removed or compressed. The owner decides: `size:exception` for the slice, or a cut at a unit boundary. Status: STOPPED for this decision before task 2.18 (the orchestrator owns the PR).
+
+## Slice 2 deviations and notes
+
+- Branch name "feat/backup-restore-2-route" instead of "feat/backup-restore-2-cron" (orchestrator's choice).
+- `src/lib/backup/ports.ts` (slice 1 file) gained `DocumentSource`, `WithSnapshot` and `BackupDeps`, pure types, committed with unit 6. `src/lib/backup/fakes.ts` gained `createFakeDocumentSource` (4 cases in `fakes.test.ts`), committed with unit 7. Neither is listed in `tasks.md`; the types keep `run.ts` free of `server-only`, and the fake serves the mirror and run tests.
+- `deps.ts` returns `{ configured: false }` or `{ configured: true, deps }` (not a thrown error), so the route answers `not_configured` without reading anything (BK-6). A backup token byte-equal to `BLOB_READ_WRITE_TOKEN` is also reported not configured (BK-4, distinct store); the store-id comparison of the design stays in the restore gate (slice 3). A missing production token makes `createVercelBlobStore()` throw, which the route turns into the generic `backup_failed` 500.
+- The pg reader is exposed as `createPgSnapshotRunner(db)` returning `withSnapshot(read)`; `runBackup` calls `exportSnapshot` inside it and uploads after the transaction closes (design: put after commit). `snapshotAt` uses `to_char(now() at time zone 'UTC', ...)` so the instant is ISO text whatever the driver does with dates; `migrationLevel` casts `count(*)::int` and `max(created_at)::text`.
+- The reader refuses an identifier outside `[A-Za-z_][A-Za-z0-9_]*` (Drizzle quotes without escaping an inner quote): defense in depth over "identifiers only from the registry".
+- `get` of the backup adapter passes `useCache: false` so an overwritten same-day key reads as its latest bytes (not in the design; the restore reads it).
+- The single counts-only log line is written by the route (`backup.run`), like the retention route; `runBackup` logs nothing and returns counts, and its test asserts nothing is logged and the result holds no row text or pathname. On failure the route logs only `{"event":"backup.failed"}` (no error text).
+- Mirror: a failed orphan delete counts one failure per orphan and the copies still run; a source that returns null counts `missing`; in a dry run the source is opened and its stream cancelled so `missing` and `copied` match a real run. Missing and failed documents count against the cap of 200, as the design says (see risks).
+- Dry run `rotated` is the number of copies a real run would delete (the key of today is added to the listing).
+- `route.test.ts` imports `IDENTITIES` from `@/test/access/matrix-table` for the 7-identity cases; the access matrix itself (`access-matrix.routes.test.ts`) also runs the new row.
+
+## Slice 2 risks
+
+- Slice size 2089 changed lines, over the 1500 pre-approval: the PR must not be opened before the owner decides (see above).
+- Permanently missing source documents sort first and each run counts them against the cap of 200 (design rule `copied + missing + failures < 200`). With a few such rows the effect is nil; with 200 or more, no later document would be copied. The first real run (task 3.8) shows `missing`; the owner should explain any non-zero value before relying on the mirror.
+- The mirror hands each source stream to the backup `put` as a stream; the real `@vercel/blob` `put` with a `ReadableStream` is proven only by the owner-run first backup (task 3.8), not by the unit tests (SDK mocked).
+- The store was connected with the prefix "BACKUP_" instead of created apart (task 0.5): confirm in Vercel that "BLOB_READ_WRITE_TOKEN" still points at the production store. Task 0.4 (usage and limits) is still open.
+- Windows working tree is CRLF: git normalizes to LF on commit; prettier and eslint run with `endOfLine: auto`, as required.
+
+## Owner decision: documents missing at the source (2026-11-28)
+
+A read-only query on production found 3 `DocumentoRespaldo` rows. Two were created before 2026-11-14 and have no `HuellaSha256`. They have no blob in any store, because of the store swap of 2026-11-14. The owner approved this handling:
+
+- The first backup reports them as missing at the source. This is a pre-existing finding, not caused by this change.
+- The drill passes when two things hold. Every copied document is restored with a matching SHA-256. The restore's missing count equals the backup run's missing count, expected to be 2.
+- The thesis declares the finding.
+- Deleting the two rows in production was rejected, because it writes to production and leaves an audit trace.
+
+Spec BK-9 and task 6.7 were amended. No code change is needed.
+
+## Release A pre-merge checks (2026-11-28, tracker 92cde11)
+
+- 3.1: the tracker holds slices 1 and 2 (PRs 186 and 187, both merge commits) and contains origin/main 0c3edfb.
+- 3.2 and 3.3: sdd-verify scoped to Release A (BK-1 to BK-6, DR-11) returned PASS WITH WARNINGS, with 0 critical findings. Gates: 426 files / 11817 tests, typecheck, eslint (0 errors), build. Safety checks (a) to (g) hold. The native envelope reads `fail` only because BK-7 to BK-9 are pending; see verify-report.md.
+- 3.4: the owner confirmed on 2026-11-28, with screenshots:
+  - 0.4: usage checked.
+  - 0.5: `backup-blob` is private, in CLE1, and a separate store. Its store id is `BACKUP_BLOB_STORE_ID`, different from the production store `justifia-production-blob` in IAD1.
+  - 0.6: `BACKUP_BLOB_READ_WRITE_TOKEN` is set, and its connection was set to Production only.
+
+  This resolves verify warning W1 (token distinctness checked by bytes only) for Release A: the two tokens belong to different stores.
