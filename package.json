@@ -21,6 +21,7 @@
     "db:seed": "npm run db:seed:roles && tsx src/db/seed.ts",
     "db:seed:carreras": "tsx src/db/seed-carreras.ts",
     "db:seed:walk": "tsx src/db/seed-walk-catalog-schedule.ts",
+    "backup:restore": "tsx src/lib/backup/restore/cli.ts",
     "prepare": "git config core.hooksPath .githooks"
   },
   "dependencies": {

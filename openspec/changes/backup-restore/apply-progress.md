@@ -234,3 +234,286 @@ Spec BK-9 and task 6.7 were amended. No code change is needed.
   - 0.6: `BACKUP_BLOB_READ_WRITE_TOKEN` is set, and its connection was set to Production only.
 
   This resolves verify warning W1 (token distinctness checked by bytes only) for Release A: the two tokens belong to different stores.
+
+## Release A in production (2026-11-28)
+
+| Task | Result |
+|---|---|
+| 3.5 | The owner gave an explicit yes. PR 189 (`feat/backup-restore` into `main`) was merged as `1e1cab8`. All branches kept |
+| 3.6 | The Vercel production deploy of `1e1cab8` succeeded. `https://justifia-blue.vercel.app/login` answers 200, and `GET /api/cron/backup` with no credential answers 401 |
+| 3.7 | Replaced: the owner has no access to the `CRON_SECRET` value and the Vercel CLI is not installed. The first run was triggered with the dashboard "Run" button of the cron job, which sends the scheduler credential and cannot add `?dry=1`. A real run only reads production and writes only to `backup-blob`, so the dry run was not needed |
+| 3.8 | First real backup, run by the owner from the dashboard on 2026-11-28 18:08:22 (Vercel shows the owner's local time, Managua UTC-6, so 2026-11-29 00:08 UTC). Log: `{"event":"backup.run","dryRun":false,"tables":19,"rows":358,"bytes":9007,"rotated":0,"documents":{"copied":1,"deleted":0,"missing":2,"deferred":0,"failures":0}}`. `missing: 2` are the two pre-2026-11-14 rows with no blob (owner decision, BK-9 amendment). `deferred: 0`, so no repeat was needed. The `backup-blob` store shows the folders `db/` and `docs/`, 145 kB stored and 8 advanced operations. Nothing was written to the production store |
+| 3.9 | The owner's screenshot of the Cron Jobs tab shows `/api/cron/backup` active, trigger "At 12:00 PM UTC", next run in 12 h |
+| 3.10 | Rollback: revert the merge `1e1cab8` on `main` and redeploy, which removes the route and the cron entry. The backup store and its copies may remain |
+
+The snapshot key uses the UTC date, so this manual run wrote `db/2026-11-29.ndjson.gz`. The scheduled run at 12:00 UTC on 2026-11-29 overwrites the same key, as designed: one copy per day.
+
+## Batch 3: Slice 3, restore script (tasks 4.0 to 4.16)
+
+Branch "feat/backup-restore-3-restore", cut from the tracker fe30c1a (slices 1 and 2 and the Release A evidence merged). Mode: Strict TDD. No database, Neon, Vercel or Blob access of any kind: every test runs over fakes and a recording `sql` double.
+
+### Completed tasks
+
+- [x] 4.0 Branch exists from the tracker tip.
+- [x] 4.1 to 4.3 Unit 10 (gate, import boundary): commit 38d1a48.
+- [x] 4.4 to 4.6 Unit 11 (ordered chunked load): commit 76bbb54.
+- [x] 4.7 to 4.9 Unit 12 (documents and SHA-256): commit dca28e6.
+- [x] 4.10 to 4.12 Unit 13 (drill evaluation): commit ea4bf80.
+- [x] 4.13 to 4.15 Unit 14 (CLI, package script): commit 81bf890.
+- [ ] 4.16 Gates and measurement done (below); NOT ticked because the slice is over the 1500 pre-approval and the owner decision (`size:exception` or cut) is not recorded. The orchestrator stops before 4.17.
+- [ ] 4.17 Not in this batch (the orchestrator pushes and opens the PR).
+
+Extra commit, not a task: f681880 "test(signals): allow the backup restore to read the stored fingerprint" (see deviations).
+
+### TDD Cycle Evidence
+
+| Task      | Test file                                                         | Layer | Safety net                                        | RED                                                                  | GREEN       | TRIANGULATE                                                                                                                                                                                                                                                                                                                                                                      | REFACTOR                                                                                      |
+| --------- | ----------------------------------------------------------------- | ----- | ------------------------------------------------- | -------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| 4.1/4.2   | `restore/gate.test.ts`, `restore/boundary.test.ts`                | Unit  | N/A (new)                                         | Written first; failed: module "./gate" not found, scan found no file | 23 + 5 pass | 19 refusal rows (one violation each, 3 production-endpoint forms, 3 unparseable-token forms, two tokens of one store), valid run, DATABASE_URL unset, order (production endpoint beats the opt-in), no URL/token/store id in any reason; boundary: scanner unit cases (value, side-effect, re-export, dynamic, type-only, commented) plus a non-vacuity probe on `deps.ts`       | Prettier                                                                                      |
+| 4.4/4.5   | `restore/load.test.ts`                                            | Unit  | N/A (new)                                         | Written first; failed: module "./load" not found                     | 23 pass     | target checks (matching level, text count, count/last/empty level, both tables, 3 header drifts), one transaction, reverse deletes without the audit table, insert text with and without OVERRIDING, array parameter, chunks 500/500/203, chunk 2, parents before children, setval order, counts, count mismatch rollback, null sequence, hostile names, real registry           | Prettier; the `sql` double moved to `fakes.ts` during unit 14 (tests re-run green: 82 passed) |
+| 4.7/4.8   | `restore/documents.test.ts`                                       | Unit  | N/A (new)                                         | Written first; failed: module "./documents" not found                | 9 pass      | verified copy, hash mismatch (pathname only, no digest in the message), unreadable read-back, NULL hash unverified (no read-back), missing object, the drill case (1 verified, 2 missing), empty list, row parsing (3 shapes, fail closed)                                                                                                                                       | Prettier; comment wording                                                                     |
+| 4.10/4.11 | `restore/drill.test.ts`                                           | Unit  | N/A (new)                                         | Written first; failed: module "./drill" not found                    | 10 pass     | 3 h 59, 4 h, 4 h 01, 4 h + 1 ms (rounding shows 4), 23 h 59, 24 h, 25 h, restore-only and loss-only failures, invalid instant                                                                                                                                                                                                                                                    | Prettier; test fixture fixed (a default failure instant was outside the loss bound)           |
+| 4.13/4.14 | `restore/cli.test.ts`, `fakes.ts` (shared double), `package.json` | Unit  | `fakes.test.ts` and `load.test.ts` 82/82 pre-edit | Written first; failed: module "./cli" not found; script test failed  | 33 pass     | 9 refusal rows (production endpoint, equal URL, opt-in, rows in Solicitud, rows in EventoAuditoria, level, two store rows, checksum) each exit 2 with zero writes; success report; defaults; exceeded bound exit 0; newest key; no leak; 5 argument refusals; empty store; non-gzip; count mismatch; hash mismatch; unexpected error; connection closed; script; entry detection | Prettier; eslint import order auto-fixed in `load.test.ts`                                    |
+
+### Test Summary
+
+- Tests written: 103 (gate 23, boundary 5, load 23, documents 9, drill 10, cli 33). All pass. Full suite: 432 files, 11920 tests (slice 2 close: 426 files, 11817).
+- Layers: Unit (all). The real load, the Blob stores, the sequences and the document read-back are proven only by the owner-run round trip (5.8) and the drill (Phase 6).
+- Pure functions created: `resolveRestoreGate`, `checkTarget` and `loadSnapshot` (over a narrow `sql` port), `restoreDocuments`, `documentsOf`, `evaluateDrill`, `runRestore` (over injected env, clock, stores and connection), `isCliEntry`.
+- Approval tests: none (existing files touched only to share a test double: `fakes.ts`, plus the allow list of the RN-26 exposure scan).
+
+### Work Unit Evidence
+
+| Unit                | Focused test command and result                                                                                                                 | Runtime harness                                                                                                                                                                                                                                                | Rollback boundary                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 10 (gate, boundary) | `DATABASE_URL=postgres://u:p@localhost:5432/x npx vitest run src/lib/backup/restore`: 2 files, 28 passed                                        | N/A: pure gate                                                                                                                                                                                                                                                 | Revert 38d1a48                                                                                      |
+| 11 (load)           | `... npx vitest run src/lib/backup/restore`: 3 files, 51 passed                                                                                 | Tasks 5.8 and 6.5 (real Postgres)                                                                                                                                                                                                                              | Revert 76bbb54                                                                                      |
+| 12 (documents)      | `... npx vitest run src/lib/backup/restore`: 4 files, 60 passed                                                                                 | Tasks 5.8 and 6.5 (real stores)                                                                                                                                                                                                                                | Revert dca28e6 (and f681880)                                                                        |
+| 13 (drill)          | `... npx vitest run src/lib/backup/restore/drill`: 10 passed                                                                                    | Task 6.7                                                                                                                                                                                                                                                       | Revert ea4bf80                                                                                      |
+| 14 (cli)            | `... npx vitest run src/lib/backup`: 16 files, 237 passed. `env -i ... npx tsx src/lib/backup/restore/cli.ts` with an EMPTY environment: exit 2 | The tsx entry loads (alias resolution, registry, schema, no `server-only`) and refuses at the gate with `target-url-missing`, before any store or database call (the environment was emptied with `env -i`, so no variable could reach it). Real run: task 6.5 | Revert 81bf890: the script and the shared double disappear (`load.test.ts` returns to its own copy) |
+
+### Gates
+
+Per unit (G): focused run, `npx next typegen` then `npm run typecheck`, eslint over `src/lib/backup/restore` with the prettier endOfLine "auto" rule, `npx prettier --check ... --end-of-line auto`: green after each unit.
+
+Slice close (GS), on the branch tip f681880:
+
+| Gate                                                                           | Result                                                                      |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `DATABASE_URL=postgres://u:p@localhost:5432/x npm test`                        | 432 files, 11920 tests passed (a first run found 1 failure, see deviations) |
+| `npx next typegen` and `npm run typecheck`                                     | exit 0, no errors                                                           |
+| `npx eslint --rule '{"prettier/prettier":["error",{"endOfLine":"auto"}]}' src` | 0 errors, 1 warning (pre-existing `SidebarGroupLabel` in `app-sidebar.tsx`) |
+| `npm run build` (dummy DATABASE_URL and AUTH_SECRET)                           | exit 0                                                                      |
+
+### Slice size
+
+`git diff --shortstat feat/backup-restore...HEAD -- . ':(exclude)openspec'` at f681880: 14 files changed, 2377 insertions, 1 deletion = 2378 changed lines (code only: test files 1497, production code and the shared double 876, plus 5 changed lines in the RN-26 scan). Per commit (insertions, deletions):
+
+| Unit                                                         | Added | Deleted |
+| ------------------------------------------------------------ | ----- | ------- |
+| 10 gate, boundary, tests (38d1a48)                           | 533   | 0       |
+| 11 load and test (76bbb54)                                   | 543   | 0       |
+| 12 documents and test (dca28e6)                              | 295   | 0       |
+| 13 drill and test (ea4bf80)                                  | 168   | 0       |
+| 14 cli, test, package.json, shared double in fakes (81bf890) | 917   | 83      |
+| RN-26 scan allow list (f681880)                              | 4     | 1       |
+
+Design estimate was 880; the slice is over the 1000 budget and over the 1500 pre-approved by D1 (by 878). Without unit 14 (the cut `tasks.md` proposes) it is 1544, still over 1500 by 44 (units 10 to 13 plus the RN-26 allow list); unit 14 alone nets 834 lines. Why it cannot shrink: test files hold 1497 lines against 876 of production because each BK-7 refusal, BK-8 scenario and BK-9 bound has its own case plus triangulation (the CLI alone has a 9-row refusal table, 3 failure paths and the argument cases); no test, comment or blank line was removed or compressed. The owner decides: `size:exception` for the slice, or move unit 14 to "feat/backup-restore-3b-cli". Status: STOPPED for this decision before task 4.17 (the orchestrator owns the PR).
+
+## Slice 3 deviations and notes
+
+- Extra gate refusal `production-token-missing`: with `BLOB_READ_WRITE_TOKEN` unset the restore store cannot be told apart from the production store, so the gate fails closed instead of skipping the comparison. It is not in the BK-7 table; the drill (task 6.4) sets that variable anyway.
+- Extra refusals `tables-differ` (the snapshot header tables must equal the registry of the code, in order), `no-snapshot`, `snapshot-unreadable`, `snapshot-invalid` and `invalid-arguments`. All exit 2 and write nothing.
+- Rows are sent as ONE ARRAY parameter (`$1::jsonb` with `[...rows]`), not as a pre-encoded JSON string. Read in `node_modules/postgres/src/types.js` and `connection.js`: postgres.js describes the statement, learns the parameter is jsonb (3802) and applies `JSON.stringify` to the value; a string would reach the server as a JSON string scalar and `jsonb_populate_recordset` would fail. A test pins the array. The SQL text is the one of tasks.md.
+- `setval` returns NULL for a sequence that does not exist instead of failing; the load throws a `sequence` mismatch naming the table (rolled back). `pg_get_serial_sequence` on the partitioned `EventoAuditoria` parent is still the design's open question: task 5.8 proves it.
+- The boundary test is transitive: it scans every non-test file under `restore/` and every module they import at runtime (`@/` and relative imports, type-only imports skipped) for `server-only`, `@/env` and `@/db`. It also proves itself non-vacuous by scanning `deps.ts`, which does import all three.
+- Documents are restored after the database transaction commits. A document hash failure therefore exits 1 with the database already restored and verified; the report names the pathname. Documents missing in the backup store are counted and never fail the run (D5).
+- Report shape: `ok`, `snapshotAt`, `phasesMs` (download, verify, load, documents, total), `tables`, `documents` (restored, verified, unverified, missing), `instants` (drillStart, failureAt, end) and `drill` (restoreHours, lossHours, restoreMet, lossMet, met). Failure reports carry `check`, `subject` (a table or a pathname), `reason` (refusals: fixed text), `errorClass` and `code` (unexpected errors: class and SQLSTATE only) and the phases completed. `evaluateDrill` returns `restoreMet` and `lossMet` besides the task's three fields, so the failed bound is read from the report (task 6.7). A verified restore whose bound is exceeded exits 0 with `drill.met` false: the verdict is the report's, not the exit code's.
+- The drill comparison of the 2026-11-28 amendment is read from `documents`: every copied document is `verified` (or `unverified` if it has no hash) and `missing` must equal the backup run's missing (2). No extra flag was added.
+- The newest `db/YYYY-MM-DD.ndjson.gz` key is restored; there is no `--snapshot` flag.
+- No environment file is loaded by the CLI (no `dotenv`): the owner sets the shell variables, and the guards read only those.
+- The shared recording `sql` double lives in `src/lib/backup/fakes.ts` (+88 lines) and `restore/load.test.ts` imports it (-83 lines), both inside the unit 14 commit, so that commit lists 5 files and not the 3 of task 4.15. Net effect: no duplicated double.
+- RN-26 exposure scan (`src/lib/signals/fingerprint-exposure.test.ts`): the full run failed once because `restore/documents.ts` names `HuellaSha256` (it must, to compare the stored digest). The scan's allow list was extended with that one file, in its own commit f681880, because unit 12 was already committed. The restore never prints the digest (a test asserts the failure message holds neither digest). The orchestrator and verify should confirm that widening this guard is acceptable.
+- Sanity run: `env -i ... npx tsx src/lib/backup/restore/cli.ts` (empty environment) printed `target-url-missing` and exited 2, proving the entry loads under tsx. It touched no database, store or network, and no restore variable was set.
+
+## Slice 3 risks
+
+- Slice size 2378 changed lines, over the 1500 pre-approval: the PR must not be opened before the owner decides (see above).
+- Not provable by unit tests: the real `INSERT ... SELECT * FROM jsonb_populate_recordset`, `OVERRIDING SYSTEM VALUE` and `setval` against Postgres (including the partitioned `EventoAuditoria` parent and its identity), the statement-level append-only triggers during the load, and the Blob read-back of a streamed `put`. Task 5.8 (round trip) must run before the drill; any failure there is fixed in slice 3 or 4.
+- The snapshot is parsed into JavaScript values and the rows re-encoded for the insert. Integers above 2^53 or numerics with more than 15 significant digits would lose precision. The schema has none (ids are bigint counters); the round trip compares counts only, not row bytes.
+- The whole snapshot is held in memory (the first real backup is 9007 bytes gzipped); fine for the thesis, not for a large database.
+- The restore store is not checked for emptiness: a `put` overwrites an object with the same pathname. The runbook should say to use a fresh store.
+- The load deletes every row of every non-audit table of the target before inserting (the seed rows of the migration). That is by design but is destructive: the guards (production endpoint, `/prod/i`, opt-in, equal URL, empty `Solicitud` and `EventoAuditoria`) are the only protection, and the target URL is whatever the owner exports in `RESTORE_DATABASE_URL`.
+
+### Environment and usage for the drill (owner)
+
+Variables, all exported in the shell session (no env file is read):
+
+| Variable                        | Value                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `RESTORE_DATABASE_URL`          | The drill database (empty, migrated with `npm run db:migrate`)            |
+| `RESTORE_ALLOW_WRITES`          | `1`                                                                       |
+| `BACKUP_BLOB_READ_WRITE_TOKEN`  | Token of the backup store (read only by the restore)                      |
+| `RESTORE_BLOB_READ_WRITE_TOKEN` | Token of a separate, private restore store                                |
+| `BLOB_READ_WRITE_TOKEN`         | Production token, read ONLY to prove the restore store differs (required) |
+| `DATABASE_URL`                  | Optional: the application URL, read ONLY to refuse an equal target        |
+
+Command: `npm run backup:restore -- --drill-start <ISO instant> --failure-at <ISO instant>` (both optional, default the run start; ISO with a time, for example `2026-11-30T14:00:00Z`). Output: one JSON report on stdout. Exit 0 restored and verified (read `drill.met`), 1 failed after the guards (count, hash, sequence or unexpected error; the database transaction rolls back, a document failure leaves the committed database), 2 refused before any write (the `check` field names the guard). The drill passes when exit is 0, `drill.met` is true, `documents.verified` plus `documents.unverified` equals the backup run's copied count (1) and `documents.missing` equals the backup run's missing (2).
+
+## Batch 4: Slice 4, round trip, runbook, roadmap (tasks 5.0 to 5.6 and 5.9)
+
+Branch "feat/backup-restore-4-drill", cut from the tracker 44b0b7e (slices 1 to 3 merged; slices 1 and 2 in production as Release A). Mode: Strict TDD. No database, Neon, Vercel or Blob access of any kind: the integration suite was only collected and skipped (no `INTEGRATION_*` variable was set), and its gate is unit-tested.
+
+### Completed tasks
+
+- [x] 5.0 Branch exists from the tracker tip.
+- [x] 5.1 and 5.2 Unit 15 (round-trip suite, gate and its unit test): commit 7fbf339.
+- [x] 5.3 to 5.6 Unit 16 (runbook, setup notes, roadmap row and note): commit 8ed2a0e.
+- [x] 5.9 Gates and measurement done (below); 750 counted lines, under the 1000 budget.
+- [ ] 5.7 and 5.8 Not in this batch: owner-gated runs against two disposable databases (the orchestrator coordinates them).
+- [ ] 5.10 Not in this batch (the orchestrator pushes and opens the PR).
+
+### TDD Cycle Evidence
+
+| Task    | Test file                                                                                    | Layer              | Safety net | RED                                                                                | GREEN                                                                                                        | TRIANGULATE                                                                                                                                                                                                                                                                                      | REFACTOR                                         |
+| ------- | -------------------------------------------------------------------------------------------- | ------------------ | ---------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 5.1/5.2 | `src/lib/backup/integration/round-trip-gate.test.ts` (gate of the suite)                     | Unit               | N/A (new)  | Written first; failed: module "./round-trip-gate" not found                        | 23/23 pass                                                                                                   | skip (empty env, source skipped, target unset, empty target), source refusal with and without reason, 6 target refusal rows (production endpoint, its pooler form, application URL, production-looking name, not a URL, writes not allowed) each naming the check and never a URL, same database (same URL, other credentials, pooler host) refused, another database on the same server accepted, valid pair accepted by the restore gate, three distinct placeholder store ids and no real token read | Prettier                                         |
+| 5.1/5.2 | `src/lib/backup/integration/round-trip.integration.test.ts` (tests only, Postgres, owner-run) | Integration `[PG]` | N/A (new)  | The suite is the test; it cannot fail or pass without two databases (task 5.8)     | Not executable here: typecheck and eslint pass, and `npm run test:integration -- round-trip` without any `INTEGRATION_*` variable reports "1 skipped (1) file, 41 tests skipped". The real pass is task 5.8   | 41 cases: export and restore exit 0 (the real `runBackup` and the real `runRestore`), seeded tables not empty, one row-by-row digest per table (19 tables, `EventoAuditoria` included), one identity case per identity table (15), a fresh `Facultad` and a fresh `EventoAuditoria` row above the maximum, documents (1 verified, 1 unverified, restore missing equals backup missing), second restore refused with `target-not-empty` and no write, one consistent snapshot under concurrent inserts | Prettier; one redundant filter in an assertion removed |
+
+### Test Summary
+
+- Tests written: 23 unit tests (gate) and 41 Postgres cases (skipped without the environment). Full suite: 433 files, 11943 tests passed (slice 3 close: 432 files, 11920; +1 file, +23 tests).
+- Layers: Unit (23), Integration `[PG]` (41, owner-run).
+- Pure functions created: `resolveRoundTripGate`.
+- Approval tests: none (no existing code file changed; docs only changed otherwise).
+
+### Work Unit Evidence
+
+| Unit                    | Focused test command and result                                                                                                                                            | Runtime harness                                                                                                                                                                | Rollback boundary                                             |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| 15 (round-trip suite)   | `DATABASE_URL=postgres://u:p@localhost:5432/x npx vitest run src/lib/backup/integration`: 1 file, 23 passed. `env -u DATABASE_URL npm run test:integration -- round-trip`: 1 file skipped, 41 tests skipped | Task 5.8 (owner-run, two disposable databases). Not run here by rule: no database access                                                                                         | Revert 7fbf339 (three new files, nothing imports them)        |
+| 16 (runbook, setup, roadmap) | `npx prettier --check docs/restore-runbook.md docs/setup-local.md --end-of-line auto`: pass. `docs/roadmap.md`: prettier output differs from the file in 42 lines before and after (baseline of main); the new row and the reworded note are byte-identical to prettier's output | Task 6.5 follows the runbook                                                                                                                                                  | Revert 8ed2a0e (docs only)                                    |
+
+### Gates
+
+Per unit (G): focused run, `npx next typegen` then `npm run typecheck`, eslint and `prettier --check ... --end-of-line auto` over the touched files: green.
+
+Slice close (GS), on the branch tip 8ed2a0e:
+
+| Gate                                                                           | Result                                                                      |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `DATABASE_URL=postgres://u:p@localhost:5432/x npm test`                        | 433 files, 11943 tests passed                                               |
+| `npx next typegen` and `npm run typecheck`                                     | exit 0, no errors                                                           |
+| `npx eslint --rule '{"prettier/prettier":["error",{"endOfLine":"auto"}]}' src` | 0 errors, 1 warning (pre-existing `SidebarGroupLabel` in `app-sidebar.tsx`) |
+| `DATABASE_URL=... AUTH_SECRET=... npm run build`                               | exit 0                                                                      |
+| `npm run test:integration -- round-trip` with no integration environment       | 1 file skipped, 41 tests skipped                                            |
+
+### Slice size
+
+`git diff --shortstat feat/backup-restore...HEAD -- . ':(exclude)openspec'` at 8ed2a0e: 6 files changed, 1098 insertions, 2 deletions. Counted (`-- . ':(exclude)openspec' ':(exclude)docs'`): 3 files, 750 insertions, 0 deletions. Design estimate was 160 counted (+170 docs); the budget is 1000, so no owner decision is needed.
+
+| Commit                                  | Added | Deleted |
+| --------------------------------------- | ----- | ------- |
+| 15 suite, gate, gate test (7fbf339)     | 750   | 0       |
+| 16 runbook, setup notes, roadmap (8ed2a0e, docs) | 348   | 2       |
+
+Counted lines: suite 418, gate 109, gate test 223. The suite is larger than the design figure because it covers more than the two scenarios of the task text (see deviations); no test, comment or blank line was removed or compressed.
+
+## Slice 4 deviations and notes
+
+- Unit 15 lists three files, not the suite only (task 5.2): `round-trip-gate.ts` and `round-trip-gate.test.ts` were added. The suite needs a decision on TWO databases (the source from the existing `INTEGRATION_*` gate, the target through `resolveRestoreGate`), and a target that could be the source or the production endpoint would make the restore delete real data. That decision is pure logic, so it lives in a gate with its own RED/GREEN unit test in the default run, as `resolveIntegrationGate` does for the source.
+- The gate refuses a target equal to the source (same URL, or the same host and database with other credentials or through the `-pooler` host) with the check `same-database`, which `resolveRestoreGate` does not cover. A target set with the source skipped, or no target with the source set, skips (the other integration suites keep running with the source alone). Placeholder Blob tokens (`vercel_blob_rw_roundtrip..._placeholder`) feed the restore gate; no real token is read or needed, since both stores are in-memory fakes.
+- The suite drives the REAL `runBackup` (with `createPgSnapshotRunner(db)` and fake stores) and the REAL `runRestore` (real gate, newest-snapshot choice, footer check, migration level, emptiness, load and document restore), not only the pieces. The drill rule of the 2026-11-28 amendment is therefore exercised end to end: one document with no digest (unverified), one with a digest (verified), one missing at the source (restore `missing` equals the backup run's `missing`).
+- Row equality: per table, `count(*)` and `md5(string_agg(to_jsonb(t)::text order by <primary key>))` on both databases, inside a transaction with `TimeZone` pinned to UTC so both print the same instants. A restore that changed any value, a numeric scale or a timestamp would fail it.
+- The consistency case (task 5.1) plants a student and a draft in other connections right before `Solicitud` is read through a wrapper of the real reader (the parent `Usuario` is already read). A read-committed export would then hold a draft whose student it never read; the repeatable-read snapshot holds neither, and the case also checks that no `Solicitud` row lacks its student and no `DocumentoRespaldo` row lacks its request.
+- The target is single use: the restore loads `EventoAuditoria` (cannot be emptied), so a second restore into the same target is refused. One case relies on that on purpose (`target-not-empty`, with the document store and every table digest unchanged). A repeat run needs a fresh target; the suite header and the runbook say so.
+- The source keeps its audit rows and the catalog rows they pin (append-only), like every integration suite. `fixtures.cleanup()` removes the rest.
+- Task 5.4 names the restore variables in `docs/setup-local.md` as a new section 2.5 (names only) and does not add a row to the section 2.3 variable table: a longer first cell would have made prettier realign every row of that table (10 changed lines for nothing).
+- Roadmap: the table has no "migration" column; the "No" of task 5.5 went to the "Prototipo" column, like every other row without a prototype. The new row and the reworded note are byte-identical to what prettier emits for them, so the 42 lines that already differ on main are the same 42 after the change.
+- The runbook's pass rule keeps the task's wording (restored equals the documents the backup copied) and adds that `copied` is per run: the first run copied 1 and later runs report 0 (they copy only what is missing), so the standing figure is the object count under `docs/` in `backup-blob`. The `missing` figure is reported by every run (2).
+- Both commits were made with `engram` removed from PATH; no `.engram` path and no `Co-Authored-By` line was committed.
+
+## Slice 4 risks
+
+- The suite has never run: it is typechecked and linted only. A first real run (task 5.8) can fail for reasons only a database shows: the real `INSERT ... SELECT * FROM jsonb_populate_recordset` and `OVERRIDING SYSTEM VALUE` on the partitioned `EventoAuditoria` parent, `pg_get_serial_sequence` on it, the parameter encoding of the row array, a generated column or a trigger that rewrites rows on insert (the digest comparison would show it), and `to_jsonb` text differences on the same value. Any failure is a finding of the round trip: fix it in this slice (or slice 3) and repeat the run.
+- The digest compares `to_jsonb` of the stored rows, so a precision loss in the JavaScript step (integers above 2^53, long numerics; slice 3 risk) would show as a digest mismatch. The schema has none.
+- The suite seeds rows with the fixtures, so each source run leaves audit rows and catalog rows on the disposable source (append-only). Use a disposable source and a fresh target each time.
+- The mirror cap (200 per run, missing documents counted against it) could starve the two seeded documents only if the source already holds about 200 documents missing at the store; the suite asserts `deferred` 0 and `copied` 2 and would say so.
+- Windows working tree is CRLF: git normalizes to LF on commit; prettier and eslint run with `endOfLine: auto`.
+
+### Environment and command for task 5.8 (owner)
+
+Exported in the shell session (names only; no env file is read; never printed back):
+
+| Variable                           | Value                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------- |
+| `INTEGRATION_DATABASE_URL`         | Disposable SOURCE database, fully migrated (not production, not the drill DB)   |
+| `INTEGRATION_ALLOW_WRITES`         | `1`                                                                             |
+| `INTEGRATION_RESTORE_DATABASE_URL` | EMPTY, fully migrated TARGET (a different database; single use)                 |
+
+Command: `npm run test:integration -- round-trip`. The suite fails loudly (refuses) when either URL is the production endpoint, when the target equals the source or the application database, or when `INTEGRATION_ALLOW_WRITES` is not `1`. Expected result: 1 file, 41 tests passed. Record the date, the commit and the counts in task 5.8.
+
+## Round trip on real Postgres (tasks 5.7 and 5.8, 2026-11-28, branch feat/backup-restore-4-drill at 167d460)
+
+The owner gave an explicit yes to five commands. The orchestrator ran them, checking the host before each one (not `ep-orange-math`, not a pooler). No URL or password was printed.
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `npx neonctl projects create --name justifia-restore-drill --region-id aws-us-east-2 --org-id org-bitter-shape-05875699 --pg-version 18` | Project `lingering-frog-91671374`, aws-us-east-2, Postgres 18, in the org of the production project (free plan). Its default database `neondb` stays empty for the drill |
+| 2 and 3 | `npx neonctl databases create --name rt_source` and `--name rt_target` | Databases `rt_source` and `rt_target` (owner `neondb_owner`) on endpoint `ep-muddy-lab-bdmubl2k` |
+| 4 | `npm run db:migrate` on `rt_source` and on `rt_target` (direct URL) | 18 migrations each. Read-only check: `Solicitud` 0 and `EventoAuditoria` 0 in both |
+| 5 | `npm run test:integration -- round-trip`, with `INTEGRATION_DATABASE_URL` = `rt_source`, `INTEGRATION_ALLOW_WRITES=1` and `INTEGRATION_RESTORE_DATABASE_URL` = `rt_target` | 1 file, 41 of 41 tests passed on the first run (47.9 s) |
+
+What the passing run settles: `INSERT ... OVERRIDING SYSTEM VALUE` through `jsonb_populate_recordset` works, including the partitioned `EventoAuditoria`. So do the identity reset (`setval` on the partitioned parent) and the jsonb array parameter encoding. The suite also confirmed four behaviours: rows are byte-equal per table, the snapshot is consistent under concurrent inserts, a second restore is refused as `target-not-empty`, and documents missing at the source show up as restore `missing`. The `[PG]` scenarios of BK-2 and BK-8 are covered. `rt_target` is now used and cannot be emptied; the drill uses `neondb`.
+
+## Restore drill on the real chain (Phase 6, 2026-11-29, tracker ea57c06): RNF-08 met
+
+| Task | Result |
+|---|---|
+| 6.0 | Slices 1 to 4 merged into the tracker. The owner's local checkout is the worktree `C:\justifia-worktrees\p1` on `feat/backup-restore` at ea57c06. One production backup exists: snapshot instant 2026-11-29T00:08:22.027Z, from the first manual run |
+| 6.1 | Drill start D = 2026-11-29T01:22:00Z, the moment the owner said to run the drill. Failure instant F = D |
+| 6.2 | The drill project was created earlier with the owner's yes (see "Round trip on real Postgres"): `justifia-restore-drill` (`lingering-frog-91671374`, aws-us-east-2, Postgres 18), database `neondb` on endpoint `ep-muddy-lab-bdmubl2k` |
+| 6.3 | First attempt at 01:3x UTC. `neondb` had not been migrated, and the CLI stopped with `check: unexpected`, `PostgresError 42P01` (undefined table) on the empty-target check: download 729 ms, total 2371 ms, exit 1, nothing written. With the owner's yes, `npm run db:migrate` ran on `neondb` (host asserted `ep-muddy-lab`). Read-only check at 01:34:41Z: 18 migrations, `Solicitud` 0, `EventoAuditoria` 0 |
+| 6.4 | The owner created the private restore store `restore-drill`, not connected to the project (store `tdYFFXdSO7cNylcs`). The local helper `.st-local/drill.mjs` (git-excluded) read the three Blob tokens without echoing them and fetched the drill URL with neonctl. It reported three distinct stores: backup `T4bTecjWIJ39CRTP` (`backup-blob`), production `eCrxmfZia3bvSFl7` (`justifia-production-blob`) and restore `tdYFFXdSO7cNylcs`. The orchestrator never saw a token |
+| 6.5 | Second run, started by the owner: exit 0, `ok: true`. Report saved in `.st-local/evidence/drill-report.json` |
+| 6.6 | See the evidence below |
+| 6.7 | RNF-08 met (see the evaluation below) |
+| 6.8 | The helper passes tokens only to its child process. Nothing is exported in the owner's shell, so nothing is left to clear. The drill project and the restore store stay until the archive; deleting them needs the owner's yes |
+
+### Evidence (report of the second run)
+
+- **Instants:** snapshot 2026-11-29T00:08:22.027Z, drill start and failure 2026-11-29T01:22:00Z, end 2026-11-29T01:35:56.288Z.
+- **Phases (ms):** download 678, verify 1016, load 7335, documents 1756. The CLI total is 10785 ms, about 11 s.
+- **Tables:** 19 restored.
+
+  | Table | Rows | Table | Rows |
+  |---|---|---|---|
+  | Facultad | 6 | DocumentoDatoManual | 0 |
+  | Carrera | 17 | ExtraccionDocumento | 3 |
+  | Asignatura | 3 | Remision | 0 |
+  | ParametroNormativo | 9 | ReporteInasistencia | 0 |
+  | Rol | 5 | Escalamiento | 0 |
+  | Usuario | 12 | SolicitudAsignatura | 3 |
+  | Grupo | 4 | SolicitudRevision | 0 |
+  | Inscripcion | 1 | SolicitudDecision | 0 |
+  | Solicitud | 3 | EventoAuditoria | 289 |
+  | DocumentoRespaldo | 3 | | |
+
+  The total is 358 rows, equal to the backup run's 358 and to the footer, which the CLI verified before writing. An independent read-only count by the orchestrator on `neondb` also gives 358 rows (public tables, partition parents only).
+- **Documents:** restored 1, verified 1 (SHA-256 equal to `HuellaSha256`), unverified 0, missing 2. `DocumentoRespaldo` holds 3 rows, 1 of them with a hash.
+
+### RNF-08 evaluation
+
+| Criterion | Bound | Measured | Result |
+|---|---|---|---|
+| Restore time: end minus drill start, manual steps included | at most 4 h | 13 min 56 s (0.23 h) | Met |
+| Data loss: failure instant minus snapshot instant | at most 24 h | 1 h 14 min (1.23 h) | Met |
+| Rows equal to the backup footer | equal | 358 = 358 | Met |
+| Copied documents restored with a matching hash | all | 1 of 1 | Met |
+| Restore missing equal to the backup run missing (BK-9 amendment) | equal | 2 = 2 | Met |
+
+**Verdict: RNF-08 met** (`drill.met: true`).
+
+The two missing documents are a pre-existing finding: they are rows from before 2026-11-14 with no blob in any store. The 13 min 56 s include the first failed attempt and the migration of `neondb`; the restore command itself took 11 s.
+
+Follow-up, not needed for RNF-08: the gate should report a target without migrations as a named refusal (for example `target-not-migrated`) instead of `unexpected` 42P01.
