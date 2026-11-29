@@ -213,16 +213,19 @@ in the access matrix as a scheduler-only row.
 - WHEN the route is requested
 - THEN the run executes and the body holds counts only
 
-### Requirement: DR-11 Daily schedule (RNF-04, RN-27)
+### Requirement: DR-11 Daily schedule (RNF-04, RN-27, RNF-08)
 
 `vercel.json` MUST schedule `/api/cron/retention` daily at `0 11 * * *`, in
-addition to the two existing jobs (three in total).
+addition to the two existing jobs, and MUST schedule `/api/cron/backup` daily at
+`0 12 * * *`, after retention, so the backup mirrors the day's deletions (four
+in total).
+(Previously: three jobs in total; only retention at `0 11 * * *` was pinned.)
 
 #### Scenario: Config pinned
 
 - GIVEN `vercel.json`
 - WHEN parsed
-- THEN exactly three jobs exist and retention is `0 11 * * *`
+- THEN exactly four jobs exist, retention is `0 11 * * *` and backup is `0 12 * * *`
 
 ### Requirement: DR-12 RNF-04 evidence test (RNF-04, RN-27)
 

@@ -517,3 +517,11 @@ What the passing run settles: `INSERT ... OVERRIDING SYSTEM VALUE` through `json
 The two missing documents are a pre-existing finding: they are rows from before 2026-11-14 with no blob in any store. The 13 min 56 s include the first failed attempt and the migration of `neondb`; the restore command itself took 11 s.
 
 Follow-up, not needed for RNF-08: the gate should report a target without migrations as a named refusal (for example `target-not-migrated`) instead of `unexpected` 42P01.
+
+## Release B and close-out (2026-11-29)
+
+- 7.4 (owner's explicit yes, 2026-11-29): PR 195 `feat/backup-restore` into `main` merged as d5c5d90. Scope: slices 3 and 4 (restore script, round trip suite, runbook, setup notes, roadmap row); no migration, no schema change, no runtime change. All branches kept.
+- 7.5: Vercel production deploy of d5c5d90 reported "success"; `https://justifia-blue.vercel.app/login` answers 200; `GET /api/cron/backup` without a credential answers 401.
+- 7.6 pending (not ticked): the first automatic run is due 2026-11-29 12:00 UTC. The owner reports the new `db/` key and the actual run time later; this is the input to the Chapter V jitter note (see `archive-report.md`).
+- Final-state facts for the close, from the launch prompt of the archive phase: full verify (7.1 to 7.3, PR 194) PASS WITH WARNINGS, 0 critical; drill (Phase 6, PR 193) RNF-08 met; Release A (PR 189, 1e1cab8) first backup 2026-11-29 00:08 UTC.
+- Archived on 2026-11-29 with 7.6 and 8.5 to 8.7 still open; the reason is recorded in `archive-report.md`.
