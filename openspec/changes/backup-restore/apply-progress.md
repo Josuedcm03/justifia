@@ -465,3 +465,55 @@ The owner gave an explicit yes to five commands. The orchestrator ran them, chec
 | 5 | `npm run test:integration -- round-trip`, with `INTEGRATION_DATABASE_URL` = `rt_source`, `INTEGRATION_ALLOW_WRITES=1` and `INTEGRATION_RESTORE_DATABASE_URL` = `rt_target` | 1 file, 41 of 41 tests passed on the first run (47.9 s) |
 
 What the passing run settles: `INSERT ... OVERRIDING SYSTEM VALUE` through `jsonb_populate_recordset` works, including the partitioned `EventoAuditoria`. So do the identity reset (`setval` on the partitioned parent) and the jsonb array parameter encoding. The suite also confirmed four behaviours: rows are byte-equal per table, the snapshot is consistent under concurrent inserts, a second restore is refused as `target-not-empty`, and documents missing at the source show up as restore `missing`. The `[PG]` scenarios of BK-2 and BK-8 are covered. `rt_target` is now used and cannot be emptied; the drill uses `neondb`.
+
+## Restore drill on the real chain (Phase 6, 2026-11-29, tracker ea57c06): RNF-08 met
+
+| Task | Result |
+|---|---|
+| 6.0 | Slices 1 to 4 merged into the tracker. The owner's local checkout is the worktree `C:\justifia-worktrees\p1` on `feat/backup-restore` at ea57c06. One production backup exists: snapshot instant 2026-11-29T00:08:22.027Z, from the first manual run |
+| 6.1 | Drill start D = 2026-11-29T01:22:00Z, the moment the owner said to run the drill. Failure instant F = D |
+| 6.2 | The drill project was created earlier with the owner's yes (see "Round trip on real Postgres"): `justifia-restore-drill` (`lingering-frog-91671374`, aws-us-east-2, Postgres 18), database `neondb` on endpoint `ep-muddy-lab-bdmubl2k` |
+| 6.3 | First attempt at 01:3x UTC. `neondb` had not been migrated, and the CLI stopped with `check: unexpected`, `PostgresError 42P01` (undefined table) on the empty-target check: download 729 ms, total 2371 ms, exit 1, nothing written. With the owner's yes, `npm run db:migrate` ran on `neondb` (host asserted `ep-muddy-lab`). Read-only check at 01:34:41Z: 18 migrations, `Solicitud` 0, `EventoAuditoria` 0 |
+| 6.4 | The owner created the private restore store `restore-drill`, not connected to the project (store `tdYFFXdSO7cNylcs`). The local helper `.st-local/drill.mjs` (git-excluded) read the three Blob tokens without echoing them and fetched the drill URL with neonctl. It reported three distinct stores: backup `T4bTecjWIJ39CRTP` (`backup-blob`), production `eCrxmfZia3bvSFl7` (`justifia-production-blob`) and restore `tdYFFXdSO7cNylcs`. The orchestrator never saw a token |
+| 6.5 | Second run, started by the owner: exit 0, `ok: true`. Report saved in `.st-local/evidence/drill-report.json` |
+| 6.6 | See the evidence below |
+| 6.7 | RNF-08 met (see the evaluation below) |
+| 6.8 | The helper passes tokens only to its child process. Nothing is exported in the owner's shell, so nothing is left to clear. The drill project and the restore store stay until the archive; deleting them needs the owner's yes |
+
+### Evidence (report of the second run)
+
+- **Instants:** snapshot 2026-11-29T00:08:22.027Z, drill start and failure 2026-11-29T01:22:00Z, end 2026-11-29T01:35:56.288Z.
+- **Phases (ms):** download 678, verify 1016, load 7335, documents 1756. The CLI total is 10785 ms, about 11 s.
+- **Tables:** 19 restored.
+
+  | Table | Rows | Table | Rows |
+  |---|---|---|---|
+  | Facultad | 6 | DocumentoDatoManual | 0 |
+  | Carrera | 17 | ExtraccionDocumento | 3 |
+  | Asignatura | 3 | Remision | 0 |
+  | ParametroNormativo | 9 | ReporteInasistencia | 0 |
+  | Rol | 5 | Escalamiento | 0 |
+  | Usuario | 12 | SolicitudAsignatura | 3 |
+  | Grupo | 4 | SolicitudRevision | 0 |
+  | Inscripcion | 1 | SolicitudDecision | 0 |
+  | Solicitud | 3 | EventoAuditoria | 289 |
+  | DocumentoRespaldo | 3 | | |
+
+  The total is 358 rows, equal to the backup run's 358 and to the footer, which the CLI verified before writing. An independent read-only count by the orchestrator on `neondb` also gives 358 rows (public tables, partition parents only).
+- **Documents:** restored 1, verified 1 (SHA-256 equal to `HuellaSha256`), unverified 0, missing 2. `DocumentoRespaldo` holds 3 rows, 1 of them with a hash.
+
+### RNF-08 evaluation
+
+| Criterion | Bound | Measured | Result |
+|---|---|---|---|
+| Restore time: end minus drill start, manual steps included | at most 4 h | 13 min 56 s (0.23 h) | Met |
+| Data loss: failure instant minus snapshot instant | at most 24 h | 1 h 14 min (1.23 h) | Met |
+| Rows equal to the backup footer | equal | 358 = 358 | Met |
+| Copied documents restored with a matching hash | all | 1 of 1 | Met |
+| Restore missing equal to the backup run missing (BK-9 amendment) | equal | 2 = 2 | Met |
+
+**Verdict: RNF-08 met** (`drill.met: true`).
+
+The two missing documents are a pre-existing finding: they are rows from before 2026-11-14 with no blob in any store. The 13 min 56 s include the first failed attempt and the migration of `neondb`; the restore command itself took 11 s.
+
+Follow-up, not needed for RNF-08: the gate should report a target without migrations as a named refusal (for example `target-not-migrated`) instead of `unexpected` 42P01.
