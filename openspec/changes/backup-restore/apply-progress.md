@@ -234,3 +234,16 @@ Spec BK-9 and task 6.7 were amended. No code change is needed.
   - 0.6: `BACKUP_BLOB_READ_WRITE_TOKEN` is set, and its connection was set to Production only.
 
   This resolves verify warning W1 (token distinctness checked by bytes only) for Release A: the two tokens belong to different stores.
+
+## Release A in production (2026-11-28)
+
+| Task | Result |
+|---|---|
+| 3.5 | The owner gave an explicit yes. PR 189 (`feat/backup-restore` into `main`) was merged as `1e1cab8`. All branches kept |
+| 3.6 | The Vercel production deploy of `1e1cab8` succeeded. `https://justifia-blue.vercel.app/login` answers 200, and `GET /api/cron/backup` with no credential answers 401 |
+| 3.7 | Replaced: the owner has no access to the `CRON_SECRET` value and the Vercel CLI is not installed. The first run was triggered with the dashboard "Run" button of the cron job, which sends the scheduler credential and cannot add `?dry=1`. A real run only reads production and writes only to `backup-blob`, so the dry run was not needed |
+| 3.8 | First real backup, run by the owner from the dashboard on 2026-11-28 18:08:22 (Vercel shows the owner's local time, Managua UTC-6, so 2026-11-29 00:08 UTC). Log: `{"event":"backup.run","dryRun":false,"tables":19,"rows":358,"bytes":9007,"rotated":0,"documents":{"copied":1,"deleted":0,"missing":2,"deferred":0,"failures":0}}`. `missing: 2` are the two pre-2026-11-14 rows with no blob (owner decision, BK-9 amendment). `deferred: 0`, so no repeat was needed. The `backup-blob` store shows the folders `db/` and `docs/`, 145 kB stored and 8 advanced operations. Nothing was written to the production store |
+| 3.9 | The owner's screenshot of the Cron Jobs tab shows `/api/cron/backup` active, trigger "At 12:00 PM UTC", next run in 12 h |
+| 3.10 | Rollback: revert the merge `1e1cab8` on `main` and redeploy, which removes the route and the cron entry. The backup store and its copies may remain |
+
+The snapshot key uses the UTC date, so this manual run wrote `db/2026-11-29.ndjson.gz`. The scheduled run at 12:00 UTC on 2026-11-29 overwrites the same key, as designed: one copy per day.
