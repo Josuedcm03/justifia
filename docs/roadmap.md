@@ -26,6 +26,7 @@ remiten a ese archivo.
 | 17  | `data-retention`           | RNF-04, RN-27                                                                        | Armando     | No                   | archivado |
 | 18  | `manual-document-data`     | RF-14 (a) a (d); RF-05 (e); RN-11, RN-12, RN-13, RN-24; RNF-14 (solo el mapa tipo-causa) | Armando | No                | archivado |
 | 19  | `docente-maintenance`      | RF-12 (a), (b) de docentes; RNF-01, RNF-06 (a), RNF-12, RNF-13 (b)                   | Armando     | No                   | archivado |
+| 20  | `backup-restore`           | RNF-08                                                                                                                                                                           | Armando     | No                   | en curso  |
 
 **Notas:**
 
@@ -48,8 +49,11 @@ remiten a ese archivo.
   con hora de reloj de RN-22.
 - RF-12 y RNF-13 (mantenimiento e importación de catálogos) los cubren los
   changes en curso de Josué: `catalog-excel-import` y `catalog-management`.
-- RNF-08, RNF-09 y RNF-10 se verifican en el piloto o en la operación, no en un
-  change. RNF-04 queda cubierto por `data-retention` (fila 17) y se verificó con la
+- RNF-09 y RNF-10 se verifican en el piloto o en la operación, no en un
+  change. RNF-08 (respaldo y restauración) lo cubre `backup-restore` (fila 20),
+  con un respaldo diario de la base y de los documentos y una restauración de
+  prueba medida contra sus dos límites (4 h y 24 h). RNF-04 queda cubierto por
+  `data-retention` (fila 17) y se verificó con la
   corrida de integración del 2026-11-19 sobre una rama desechable de Neon (9 de 9
   pruebas, commit 653d761).
 - Cada change se planifica con el flujo SDD del proyecto, uno por vez, y se
