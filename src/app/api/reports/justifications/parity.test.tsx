@@ -16,14 +16,18 @@ import { createDbDouble, type Step } from "@/lib/data/test-support/db-double";
 
 vi.mock("server-only", () => ({}));
 
-const { redirectMock, getSessionMock, scopeMock, holder } = vi.hoisted(() => ({
-  redirectMock: vi.fn((path: string) => {
-    throw new Error(`REDIRECT:${path}`);
-  }),
-  getSessionMock: vi.fn(),
-  scopeMock: vi.fn(),
-  holder: { current: null as unknown },
-}));
+const { redirectMock, getSessionMock, scopeMock, recurrenceMock, holder } =
+  vi.hoisted(() => ({
+    redirectMock: vi.fn((path: string) => {
+      throw new Error(`REDIRECT:${path}`);
+    }),
+    getSessionMock: vi.fn(),
+    scopeMock: vi.fn(),
+    // The ONE recurrence read both the screen and the file go through. Its
+    // own tests prove the counting; here it proves they ask the same question.
+    recurrenceMock: vi.fn(),
+    holder: { current: null as unknown },
+  }));
 
 vi.mock("next/navigation", () => ({ redirect: redirectMock }));
 vi.mock("next/link", async () =>
@@ -42,6 +46,9 @@ vi.mock("next-intl/server", async () =>
   }),
 );
 vi.mock("@/lib/data/report-scope", () => ({ resolveReportScope: scopeMock }));
+vi.mock("@/lib/data/report-recurrence", () => ({
+  listReportRecurrence: recurrenceMock,
+}));
 vi.mock("@/lib/data/report-reads", () => ({
   recordReportRequestsRead: vi.fn(async () => {}),
   recordReportDownload: vi.fn(async () => {}),
@@ -81,6 +88,9 @@ const DATASET = Array.from({ length: 60 }, (_, at) => ({
   },
 }));
 
+/** The count of request `id`: a student's rows share it, a few have none. */
+const recurrenceOf = (id: number) => (id % 3 === 0 ? 0 : 2);
+
 type FilterSet = { name: string; query: string; matching: number };
 
 const FILTER_SETS: FilterSet[] = [
@@ -117,6 +127,12 @@ beforeEach(() => {
   getSessionMock.mockResolvedValue(sessionFor("coordinacion"));
   scopeMock.mockReset();
   scopeMock.mockResolvedValue(SCOPE);
+  recurrenceMock.mockReset();
+  recurrenceMock.mockResolvedValue(
+    new Map(
+      DATASET.map((item) => [item.request.id, recurrenceOf(item.request.id)]),
+    ),
+  );
 });
 
 function scriptDb(script: Step[]) {
@@ -171,8 +187,17 @@ async function screenOf(set: FilterSet) {
     </NextIntlClientProvider>,
   );
   const where = dialect.sqlToQuery(double.log[0].where as never);
+  const body = html.match(/<tbody[\s\S]*<\/tbody>/)?.[0] ?? "";
   return {
     where,
+    recurrenceCalls: recurrenceMock.mock.calls.map((call) => call.slice(0, 2)),
+    // The cell right after CIF of every listed row, as the screen prints it.
+    recurrences: (body.match(/<tr[\s\S]*?<\/tr>/g) ?? []).map((line) =>
+      (line.match(/<td[^>]*>([\s\S]*?)<\/td>/g) ?? [])[2]?.replace(
+        /<[^>]*>/g,
+        "",
+      ),
+    ),
     shownTotal: html.match(/role="status"[^>]*>([^<]*)</)?.[1] ?? null,
     tableRows: (
       html.match(/<tbody[\s\S]*<\/tbody>/)?.[0].match(/<tr[ >]/g) ?? []
@@ -195,6 +220,10 @@ async function fileOf(set: FilterSet) {
   const summary = workbook.worksheets[1];
   return {
     where: dialect.sqlToQuery(double.log[0].where as never),
+    recurrenceCalls: recurrenceMock.mock.calls.map((call) => call.slice(0, 2)),
+    recurrences: workbook.worksheets[0]
+      .getColumn(3)
+      .values.slice(2) as unknown[],
     summaryTotal: summary.getRow(summary.rowCount).getCell(2).value,
     dataRows: workbook.worksheets[0].rowCount - 1,
     names: workbook.worksheets[0].getColumn(1).values.slice(2) as unknown[],
@@ -224,6 +253,42 @@ describe("total parity between the screen and the file (CR-XLS-3, RF-13 d)", () 
       }
     },
   );
+
+  it.each(FILTER_SETS.filter((set) => set.matching > 0))(
+    "$name: the screen and the file ask for the recurrence of the same whole filter and show the same counts",
+    async (set) => {
+      const screenPart = await screenOf(set);
+      recurrenceMock.mockClear();
+      const filePart = await fileOf(set);
+      const shown = Math.min(set.matching, PAGE_SIZE);
+
+      // Same scope and the same filters, and never a page: the count covers the
+      // whole filter whatever page is on screen.
+      expect(screenPart.recurrenceCalls).toHaveLength(1);
+      expect(filePart.recurrenceCalls).toEqual(screenPart.recurrenceCalls);
+      expect(screenPart.recurrenceCalls[0]).toHaveLength(2);
+
+      // The same number per request, on the screen and in the file.
+      const expected = DATASET.slice(0, set.matching).map((item) =>
+        recurrenceOf(item.request.id),
+      );
+      expect(filePart.recurrences).toEqual(expected);
+      expect(screenPart.recurrences).toEqual(
+        expected.slice(0, shown).map(String),
+      );
+    },
+  );
+
+  it("reads no recurrence when nothing matches, on the screen and in the file", async () => {
+    const empty = FILTER_SETS[FILTER_SETS.length - 1];
+
+    const screenPart = await screenOf(empty);
+    recurrenceMock.mockClear();
+    const filePart = await fileOf(empty);
+
+    expect(screenPart.recurrenceCalls).toEqual([]);
+    expect(filePart.recurrenceCalls).toEqual([]);
+  });
 
   it("the file holds every page: more rows than one screen page shows", async () => {
     const set = FILTER_SETS[0];
