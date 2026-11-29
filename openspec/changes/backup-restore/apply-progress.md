@@ -359,3 +359,109 @@ Variables, all exported in the shell session (no env file is read):
 | `DATABASE_URL`                  | Optional: the application URL, read ONLY to refuse an equal target        |
 
 Command: `npm run backup:restore -- --drill-start <ISO instant> --failure-at <ISO instant>` (both optional, default the run start; ISO with a time, for example `2026-11-30T14:00:00Z`). Output: one JSON report on stdout. Exit 0 restored and verified (read `drill.met`), 1 failed after the guards (count, hash, sequence or unexpected error; the database transaction rolls back, a document failure leaves the committed database), 2 refused before any write (the `check` field names the guard). The drill passes when exit is 0, `drill.met` is true, `documents.verified` plus `documents.unverified` equals the backup run's copied count (1) and `documents.missing` equals the backup run's missing (2).
+
+## Batch 4: Slice 4, round trip, runbook, roadmap (tasks 5.0 to 5.6 and 5.9)
+
+Branch "feat/backup-restore-4-drill", cut from the tracker 44b0b7e (slices 1 to 3 merged; slices 1 and 2 in production as Release A). Mode: Strict TDD. No database, Neon, Vercel or Blob access of any kind: the integration suite was only collected and skipped (no `INTEGRATION_*` variable was set), and its gate is unit-tested.
+
+### Completed tasks
+
+- [x] 5.0 Branch exists from the tracker tip.
+- [x] 5.1 and 5.2 Unit 15 (round-trip suite, gate and its unit test): commit 7fbf339.
+- [x] 5.3 to 5.6 Unit 16 (runbook, setup notes, roadmap row and note): commit 8ed2a0e.
+- [x] 5.9 Gates and measurement done (below); 750 counted lines, under the 1000 budget.
+- [ ] 5.7 and 5.8 Not in this batch: owner-gated runs against two disposable databases (the orchestrator coordinates them).
+- [ ] 5.10 Not in this batch (the orchestrator pushes and opens the PR).
+
+### TDD Cycle Evidence
+
+| Task    | Test file                                                                                    | Layer              | Safety net | RED                                                                                | GREEN                                                                                                        | TRIANGULATE                                                                                                                                                                                                                                                                                      | REFACTOR                                         |
+| ------- | -------------------------------------------------------------------------------------------- | ------------------ | ---------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 5.1/5.2 | `src/lib/backup/integration/round-trip-gate.test.ts` (gate of the suite)                     | Unit               | N/A (new)  | Written first; failed: module "./round-trip-gate" not found                        | 23/23 pass                                                                                                   | skip (empty env, source skipped, target unset, empty target), source refusal with and without reason, 6 target refusal rows (production endpoint, its pooler form, application URL, production-looking name, not a URL, writes not allowed) each naming the check and never a URL, same database (same URL, other credentials, pooler host) refused, another database on the same server accepted, valid pair accepted by the restore gate, three distinct placeholder store ids and no real token read | Prettier                                         |
+| 5.1/5.2 | `src/lib/backup/integration/round-trip.integration.test.ts` (tests only, Postgres, owner-run) | Integration `[PG]` | N/A (new)  | The suite is the test; it cannot fail or pass without two databases (task 5.8)     | Not executable here: typecheck and eslint pass, and `npm run test:integration -- round-trip` without any `INTEGRATION_*` variable reports "1 skipped (1) file, 41 tests skipped". The real pass is task 5.8   | 41 cases: export and restore exit 0 (the real `runBackup` and the real `runRestore`), seeded tables not empty, one row-by-row digest per table (19 tables, `EventoAuditoria` included), one identity case per identity table (15), a fresh `Facultad` and a fresh `EventoAuditoria` row above the maximum, documents (1 verified, 1 unverified, restore missing equals backup missing), second restore refused with `target-not-empty` and no write, one consistent snapshot under concurrent inserts | Prettier; one redundant filter in an assertion removed |
+
+### Test Summary
+
+- Tests written: 23 unit tests (gate) and 41 Postgres cases (skipped without the environment). Full suite: 433 files, 11943 tests passed (slice 3 close: 432 files, 11920; +1 file, +23 tests).
+- Layers: Unit (23), Integration `[PG]` (41, owner-run).
+- Pure functions created: `resolveRoundTripGate`.
+- Approval tests: none (no existing code file changed; docs only changed otherwise).
+
+### Work Unit Evidence
+
+| Unit                    | Focused test command and result                                                                                                                                            | Runtime harness                                                                                                                                                                | Rollback boundary                                             |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| 15 (round-trip suite)   | `DATABASE_URL=postgres://u:p@localhost:5432/x npx vitest run src/lib/backup/integration`: 1 file, 23 passed. `env -u DATABASE_URL npm run test:integration -- round-trip`: 1 file skipped, 41 tests skipped | Task 5.8 (owner-run, two disposable databases). Not run here by rule: no database access                                                                                         | Revert 7fbf339 (three new files, nothing imports them)        |
+| 16 (runbook, setup, roadmap) | `npx prettier --check docs/restore-runbook.md docs/setup-local.md --end-of-line auto`: pass. `docs/roadmap.md`: prettier output differs from the file in 42 lines before and after (baseline of main); the new row and the reworded note are byte-identical to prettier's output | Task 6.5 follows the runbook                                                                                                                                                  | Revert 8ed2a0e (docs only)                                    |
+
+### Gates
+
+Per unit (G): focused run, `npx next typegen` then `npm run typecheck`, eslint and `prettier --check ... --end-of-line auto` over the touched files: green.
+
+Slice close (GS), on the branch tip 8ed2a0e:
+
+| Gate                                                                           | Result                                                                      |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `DATABASE_URL=postgres://u:p@localhost:5432/x npm test`                        | 433 files, 11943 tests passed                                               |
+| `npx next typegen` and `npm run typecheck`                                     | exit 0, no errors                                                           |
+| `npx eslint --rule '{"prettier/prettier":["error",{"endOfLine":"auto"}]}' src` | 0 errors, 1 warning (pre-existing `SidebarGroupLabel` in `app-sidebar.tsx`) |
+| `DATABASE_URL=... AUTH_SECRET=... npm run build`                               | exit 0                                                                      |
+| `npm run test:integration -- round-trip` with no integration environment       | 1 file skipped, 41 tests skipped                                            |
+
+### Slice size
+
+`git diff --shortstat feat/backup-restore...HEAD -- . ':(exclude)openspec'` at 8ed2a0e: 6 files changed, 1098 insertions, 2 deletions. Counted (`-- . ':(exclude)openspec' ':(exclude)docs'`): 3 files, 750 insertions, 0 deletions. Design estimate was 160 counted (+170 docs); the budget is 1000, so no owner decision is needed.
+
+| Commit                                  | Added | Deleted |
+| --------------------------------------- | ----- | ------- |
+| 15 suite, gate, gate test (7fbf339)     | 750   | 0       |
+| 16 runbook, setup notes, roadmap (8ed2a0e, docs) | 348   | 2       |
+
+Counted lines: suite 418, gate 109, gate test 223. The suite is larger than the design figure because it covers more than the two scenarios of the task text (see deviations); no test, comment or blank line was removed or compressed.
+
+## Slice 4 deviations and notes
+
+- Unit 15 lists three files, not the suite only (task 5.2): `round-trip-gate.ts` and `round-trip-gate.test.ts` were added. The suite needs a decision on TWO databases (the source from the existing `INTEGRATION_*` gate, the target through `resolveRestoreGate`), and a target that could be the source or the production endpoint would make the restore delete real data. That decision is pure logic, so it lives in a gate with its own RED/GREEN unit test in the default run, as `resolveIntegrationGate` does for the source.
+- The gate refuses a target equal to the source (same URL, or the same host and database with other credentials or through the `-pooler` host) with the check `same-database`, which `resolveRestoreGate` does not cover. A target set with the source skipped, or no target with the source set, skips (the other integration suites keep running with the source alone). Placeholder Blob tokens (`vercel_blob_rw_roundtrip..._placeholder`) feed the restore gate; no real token is read or needed, since both stores are in-memory fakes.
+- The suite drives the REAL `runBackup` (with `createPgSnapshotRunner(db)` and fake stores) and the REAL `runRestore` (real gate, newest-snapshot choice, footer check, migration level, emptiness, load and document restore), not only the pieces. The drill rule of the 2026-11-28 amendment is therefore exercised end to end: one document with no digest (unverified), one with a digest (verified), one missing at the source (restore `missing` equals the backup run's `missing`).
+- Row equality: per table, `count(*)` and `md5(string_agg(to_jsonb(t)::text order by <primary key>))` on both databases, inside a transaction with `TimeZone` pinned to UTC so both print the same instants. A restore that changed any value, a numeric scale or a timestamp would fail it.
+- The consistency case (task 5.1) plants a student and a draft in other connections right before `Solicitud` is read through a wrapper of the real reader (the parent `Usuario` is already read). A read-committed export would then hold a draft whose student it never read; the repeatable-read snapshot holds neither, and the case also checks that no `Solicitud` row lacks its student and no `DocumentoRespaldo` row lacks its request.
+- The target is single use: the restore loads `EventoAuditoria` (cannot be emptied), so a second restore into the same target is refused. One case relies on that on purpose (`target-not-empty`, with the document store and every table digest unchanged). A repeat run needs a fresh target; the suite header and the runbook say so.
+- The source keeps its audit rows and the catalog rows they pin (append-only), like every integration suite. `fixtures.cleanup()` removes the rest.
+- Task 5.4 names the restore variables in `docs/setup-local.md` as a new section 2.5 (names only) and does not add a row to the section 2.3 variable table: a longer first cell would have made prettier realign every row of that table (10 changed lines for nothing).
+- Roadmap: the table has no "migration" column; the "No" of task 5.5 went to the "Prototipo" column, like every other row without a prototype. The new row and the reworded note are byte-identical to what prettier emits for them, so the 42 lines that already differ on main are the same 42 after the change.
+- The runbook's pass rule keeps the task's wording (restored equals the documents the backup copied) and adds that `copied` is per run: the first run copied 1 and later runs report 0 (they copy only what is missing), so the standing figure is the object count under `docs/` in `backup-blob`. The `missing` figure is reported by every run (2).
+- Both commits were made with `engram` removed from PATH; no `.engram` path and no `Co-Authored-By` line was committed.
+
+## Slice 4 risks
+
+- The suite has never run: it is typechecked and linted only. A first real run (task 5.8) can fail for reasons only a database shows: the real `INSERT ... SELECT * FROM jsonb_populate_recordset` and `OVERRIDING SYSTEM VALUE` on the partitioned `EventoAuditoria` parent, `pg_get_serial_sequence` on it, the parameter encoding of the row array, a generated column or a trigger that rewrites rows on insert (the digest comparison would show it), and `to_jsonb` text differences on the same value. Any failure is a finding of the round trip: fix it in this slice (or slice 3) and repeat the run.
+- The digest compares `to_jsonb` of the stored rows, so a precision loss in the JavaScript step (integers above 2^53, long numerics; slice 3 risk) would show as a digest mismatch. The schema has none.
+- The suite seeds rows with the fixtures, so each source run leaves audit rows and catalog rows on the disposable source (append-only). Use a disposable source and a fresh target each time.
+- The mirror cap (200 per run, missing documents counted against it) could starve the two seeded documents only if the source already holds about 200 documents missing at the store; the suite asserts `deferred` 0 and `copied` 2 and would say so.
+- Windows working tree is CRLF: git normalizes to LF on commit; prettier and eslint run with `endOfLine: auto`.
+
+### Environment and command for task 5.8 (owner)
+
+Exported in the shell session (names only; no env file is read; never printed back):
+
+| Variable                           | Value                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------- |
+| `INTEGRATION_DATABASE_URL`         | Disposable SOURCE database, fully migrated (not production, not the drill DB)   |
+| `INTEGRATION_ALLOW_WRITES`         | `1`                                                                             |
+| `INTEGRATION_RESTORE_DATABASE_URL` | EMPTY, fully migrated TARGET (a different database; single use)                 |
+
+Command: `npm run test:integration -- round-trip`. The suite fails loudly (refuses) when either URL is the production endpoint, when the target equals the source or the application database, or when `INTEGRATION_ALLOW_WRITES` is not `1`. Expected result: 1 file, 41 tests passed. Record the date, the commit and the counts in task 5.8.
+
+## Round trip on real Postgres (tasks 5.7 and 5.8, 2026-11-28, branch feat/backup-restore-4-drill at 167d460)
+
+The owner gave an explicit yes to five commands. The orchestrator ran them, checking the host before each one (not `ep-orange-math`, not a pooler). No URL or password was printed.
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `npx neonctl projects create --name justifia-restore-drill --region-id aws-us-east-2 --org-id org-bitter-shape-05875699 --pg-version 18` | Project `lingering-frog-91671374`, aws-us-east-2, Postgres 18, in the org of the production project (free plan). Its default database `neondb` stays empty for the drill |
+| 2 and 3 | `npx neonctl databases create --name rt_source` and `--name rt_target` | Databases `rt_source` and `rt_target` (owner `neondb_owner`) on endpoint `ep-muddy-lab-bdmubl2k` |
+| 4 | `npm run db:migrate` on `rt_source` and on `rt_target` (direct URL) | 18 migrations each. Read-only check: `Solicitud` 0 and `EventoAuditoria` 0 in both |
+| 5 | `npm run test:integration -- round-trip`, with `INTEGRATION_DATABASE_URL` = `rt_source`, `INTEGRATION_ALLOW_WRITES=1` and `INTEGRATION_RESTORE_DATABASE_URL` = `rt_target` | 1 file, 41 of 41 tests passed on the first run (47.9 s) |
+
+What the passing run settles: `INSERT ... OVERRIDING SYSTEM VALUE` through `jsonb_populate_recordset` works, including the partitioned `EventoAuditoria`. So do the identity reset (`setval` on the partitioned parent) and the jsonb array parameter encoding. The suite also confirmed four behaviours: rows are byte-equal per table, the snapshot is consistent under concurrent inserts, a second restore is refused as `target-not-empty`, and documents missing at the source show up as restore `missing`. The `[PG]` scenarios of BK-2 and BK-8 are covered. `rt_target` is now used and cannot be emptied; the drill uses `neondb`.
