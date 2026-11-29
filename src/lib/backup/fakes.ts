@@ -4,6 +4,7 @@ import type {
   DocumentSource,
   SnapshotReader,
 } from "./ports";
+import type { RestoreSql, SqlRunner } from "./restore/load";
 
 // Test doubles for the backup ports. No `server-only`, no network, no database:
 // importable from any test. Not used by production code.
@@ -169,4 +170,91 @@ export function createFakeDocumentSource(
       });
     },
   };
+}
+
+export type RecordedSqlCall = {
+  /** `tx` once inside `begin`, `outside` before it. */
+  scope: "outside" | "tx";
+  query: string;
+  params: readonly unknown[];
+};
+
+export type RecordingSqlOptions = {
+  /** What `drizzle.__drizzle_migrations` holds (default: 3 entries, last "1700"). */
+  migrations?: { count: number | string; last: string | null };
+  /** Rows the target already holds, by table (read outside the transaction). */
+  existing?: Record<string, number>;
+  /** Overrides the count read inside the transaction, by table. */
+  afterLoad?: Record<string, number>;
+  /** What `setval` returns; null means the sequence was not found. */
+  next?: number | null;
+  /** Throws `error` for every statement matching `match`. */
+  fail?: { match: RegExp; error: Error };
+};
+
+/**
+ * `sql` double of the restore load: answers only the statements the load
+ * issues, keeps a row counter per table so the count check is real, and
+ * records every call with its scope. No database.
+ */
+export function createRecordingSql(options: RecordingSqlOptions = {}) {
+  const calls: RecordedSqlCall[] = [];
+  const inserted = new Map<string, number>();
+  const log = { begun: 0, committed: 0, rolledBack: 0 };
+
+  function runner(scope: RecordedSqlCall["scope"]): SqlRunner {
+    return {
+      async unsafe(query, params = []) {
+        calls.push({ scope, query, params });
+        if (options.fail?.match.test(query)) throw options.fail.error;
+        if (query.includes('drizzle."__drizzle_migrations"')) {
+          const level = options.migrations ?? { count: 3, last: "1700" };
+          return [{ count: level.count, last: level.last }];
+        }
+        const del = /^DELETE FROM "(\w+)"$/.exec(query);
+        if (del) {
+          inserted.set(del[1], 0);
+          return [];
+        }
+        const ins = /^INSERT INTO "(\w+)"/.exec(query);
+        if (ins) {
+          const chunk = params[0] as unknown[];
+          inserted.set(ins[1], (inserted.get(ins[1]) ?? 0) + chunk.length);
+          return [];
+        }
+        if (query.startsWith("SELECT setval")) {
+          return [{ next: options.next === undefined ? 1 : options.next }];
+        }
+        const count = /^SELECT count\(\*\)::int AS "n" FROM "(\w+)"$/.exec(
+          query,
+        );
+        if (count) {
+          const table = count[1];
+          const n =
+            scope === "outside"
+              ? (options.existing?.[table] ?? 0)
+              : (options.afterLoad?.[table] ?? inserted.get(table) ?? 0);
+          return [{ n }];
+        }
+        throw new Error(`Unexpected query: ${query}`);
+      },
+    };
+  }
+
+  const sql: RestoreSql = {
+    ...runner("outside"),
+    async begin<T>(run: (tx: SqlRunner) => Promise<T>): Promise<T> {
+      log.begun += 1;
+      try {
+        const result = await run(runner("tx"));
+        log.committed += 1;
+        return result;
+      } catch (error) {
+        log.rolledBack += 1;
+        throw error;
+      }
+    },
+  };
+
+  return { sql, calls, log };
 }

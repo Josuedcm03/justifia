@@ -3,91 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import type { ParsedSnapshot, SnapshotHeader } from "../format";
 import type { BackupTable } from "../ports";
+import { createRecordingSql, type RecordedSqlCall } from "../fakes";
 import { BACKUP_REGISTRY } from "../registry";
 
 import { RestoreMismatch, RestoreRefusal } from "./gate";
-import { checkTarget, loadSnapshot, type SqlRunner } from "./load";
-
-// Recording `sql` double: no database. It answers the few statements the load
-// issues, keeps a row counter per table so the count check is real, and records
-// every call with the scope it ran in (outside or inside `begin`).
-
-type Call = {
-  scope: "outside" | "tx";
-  query: string;
-  params: readonly unknown[];
-};
-
-type DoubleOptions = {
-  migrations?: { count: number | string; last: string | null };
-  /** Rows the target already holds, by table (the emptiness check). */
-  existing?: Record<string, number>;
-  /** Overrides the count read inside the transaction, by table. */
-  afterLoad?: Record<string, number>;
-  /** What `setval` returns; null means the sequence was not found. */
-  next?: number | null;
-};
-
-function createRecordingSql(options: DoubleOptions = {}) {
-  const calls: Call[] = [];
-  const inserted = new Map<string, number>();
-  const log = { begun: 0, committed: 0, rolledBack: 0 };
-
-  function runner(scope: Call["scope"]): SqlRunner {
-    return {
-      async unsafe(query, params = []) {
-        calls.push({ scope, query, params });
-        if (query.includes('drizzle."__drizzle_migrations"')) {
-          const level = options.migrations ?? { count: 3, last: "1700" };
-          return [{ count: level.count, last: level.last }];
-        }
-        const del = /^DELETE FROM "(\w+)"$/.exec(query);
-        if (del) {
-          inserted.set(del[1], 0);
-          return [];
-        }
-        const ins = /^INSERT INTO "(\w+)"/.exec(query);
-        if (ins) {
-          const chunk = params[0] as unknown[];
-          inserted.set(ins[1], (inserted.get(ins[1]) ?? 0) + chunk.length);
-          return [];
-        }
-        if (query.startsWith("SELECT setval")) {
-          return [{ next: options.next === undefined ? 1 : options.next }];
-        }
-        const count = /^SELECT count\(\*\)::int AS "n" FROM "(\w+)"$/.exec(
-          query,
-        );
-        if (count) {
-          const table = count[1];
-          const n =
-            scope === "outside"
-              ? (options.existing?.[table] ?? 0)
-              : (options.afterLoad?.[table] ?? inserted.get(table) ?? 0);
-          return [{ n }];
-        }
-        throw new Error(`Unexpected query: ${query}`);
-      },
-    };
-  }
-
-  const sql = {
-    ...runner("outside"),
-    async begin<T>(run: (tx: SqlRunner) => Promise<T>): Promise<T> {
-      log.begun += 1;
-      try {
-        const result = await run(runner("tx"));
-        log.committed += 1;
-        return result;
-      } catch (error) {
-        log.rolledBack += 1;
-        throw error;
-      }
-    },
-  };
-
-  return { sql, calls, log };
-}
+import { checkTarget, loadSnapshot } from "./load";
 
 const REGISTRY: BackupTable[] = [
   { name: "Parent", orderBy: ["Id"], identity: "Id" },
@@ -120,7 +40,7 @@ function snapshotOf(
   return { header, rows, footer: { kind: "footer", counts, sha256: "x" } };
 }
 
-const queries = (calls: Call[]) => calls.map((c) => c.query);
+const queries = (calls: RecordedSqlCall[]) => calls.map((c) => c.query);
 
 describe("checkTarget", () => {
   it("passes on a matching migration level and empty Solicitud and EventoAuditoria, with reads only", async () => {
