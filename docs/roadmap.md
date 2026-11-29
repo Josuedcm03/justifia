@@ -11,7 +11,7 @@ remiten a ese archivo.
 | 2   | `secretary-review`         | RF-06 a RF-08; RN-08, RN-15 a RN-17                                                  | Armando     | Sí                   | archivado |
 | 3   | `teacher-remission`        | RF-09; RN-18, RN-19; RNF-07                                                          | Por asignar | Sí                   | archivado |
 | 4   | `document-extraction`      | RF-11; RNF-03                                                                        | Por asignar | Si alcanza el tiempo | archivado |
-| 5   | `validation-signals`       | RF-05 (a) a (d), RF-13 (c); RN-07, RN-09, RN-10, RN-14, RN-15, RN-26                | Por asignar | Si alcanza el tiempo | archivado |
+| 5   | `validation-signals`       | RF-05 (a) a (d); RN-07, RN-09, RN-10, RN-14, RN-15, RN-26                            | Por asignar | Si alcanza el tiempo | archivado |
 | 6   | `escalation`               | RF-10, RF-15; RN-20                                                                  | Por asignar | No                   | archivado |
 | 7   | `coordination-reports`     | RF-18; RF-13 (a), (b), (d)                                                           | Por asignar | No                   | archivado |
 | 8   | `normative-parameters`     | RNF-14                                                                               | Por asignar | No                   | pendiente |
@@ -26,6 +26,7 @@ remiten a ese archivo.
 | 17  | `data-retention`           | RNF-04, RN-27                                                                        | Armando     | No                   | archivado |
 | 18  | `manual-document-data`     | RF-14 (a) a (d); RF-05 (e); RN-11, RN-12, RN-13, RN-24; RNF-14 (solo el mapa tipo-causa) | Armando | No                | archivado |
 | 19  | `docente-maintenance`      | RF-12 (a), (b) de docentes; RNF-01, RNF-06 (a), RNF-12, RNF-13 (b)                   | Armando     | No                   | archivado |
+| 20  | `report-recurrence`        | RF-13 (c), (d); RN-14; RNF-01, RNF-06                                                | Josué       | No                   | archivado |
 
 **Notas:**
 
@@ -182,7 +183,7 @@ remiten a ese archivo.
   período, docente, estudiante y causa y descarga en Excel cuyo total coincide
   con el de la pantalla. Cubre RF-18 (RF-17 en su planificación, antes de la renumeración del 2026-11-09) y RF-13 (a), (b) y (d). RF-13 (c), el
   número de señales de reincidencia de cada estudiante, pasa a
-  `validation-signals` (#5, RN-14): el ranking de estudiantes cuenta
+  `report-recurrence` (#20, RN-14): el ranking de estudiantes cuenta
   solicitudes y no es la reincidencia de RN-14. La descarga real (tarea 4.12)
   se comprobó el 2026-11-18 sobre `main` b82b359 en una rama de Neon
   desechable. Pendiente: sincronizar RF-18 con la matriz de la tesis.
@@ -244,3 +245,14 @@ remiten a ese archivo.
   correo con el que se enviaron y las nuevas leen el nombre y el correo
   vigentes. La prueba contra Postgres y el recorrido RF-12 se hacen en una rama
   desechable de Neon antes de llevar el change a `main`.
+- `report-recurrence` (fila 20, archivado el 2026-11-28) agrega al detalle
+  `/reports/requests` y a la descarga en Excel la columna «Reincidencias»,
+  justo después del CIF: para cada estudiante, el número de sus solicitudes del
+  filtro en las que la señal RN-14 está presente, con su historial completo
+  aunque quede fuera del filtro. Es el número de todo el filtro, no de la
+  página, y el mismo en pantalla y en el archivo. Cubre RF-13 (c) y (d), RN-14,
+  RNF-01 y RNF-06. No hay migración: `Solicitud.EstudianteId` no tiene índice y
+  la medición del plan (`EXPLAIN ANALYZE`) se hizo el 2026-11-28 en una rama
+  desechable de Neon: las tres consultas tardan menos de 0,2 ms, pero con solo
+  4 solicitudes, de modo que no prueba la escala; eso queda para la prueba de
+  carga de RNF-09.
