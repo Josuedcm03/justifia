@@ -1,0 +1,37 @@
+{
+  "requirement": "RNF-11",
+  "measuredAt": "2026-11-29T06:31:21.915Z",
+  "baseUrl": "http://localhost:3100",
+  "viewport": {
+    "width": 360,
+    "height": 800
+  },
+  "browser": "chromium",
+  "rule": "PASS when document.documentElement.scrollWidth <= 360",
+  "results": [
+    {
+      "locale": "es",
+      "key": "request-aprobada",
+      "path": "/requests/10",
+      "scrollWidth": 360,
+      "httpStatus": 200,
+      "finalUrl": "http://localhost:3100/requests/10",
+      "redirected": false,
+      "offenders": [],
+      "screenshot": "es-request-aprobada.png",
+      "status": "PASS"
+    },
+    {
+      "locale": "en",
+      "key": "request-aprobada",
+      "path": "/requests/10",
+      "scrollWidth": 360,
+      "httpStatus": 200,
+      "finalUrl": "http://localhost:3100/requests/10",
+      "redirected": false,
+      "offenders": [],
+      "screenshot": "en-request-aprobada.png",
+      "status": "PASS"
+    }
+  ]
+}
