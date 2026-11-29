@@ -452,3 +452,16 @@ Exported in the shell session (names only; no env file is read; never printed ba
 | `INTEGRATION_RESTORE_DATABASE_URL` | EMPTY, fully migrated TARGET (a different database; single use)                 |
 
 Command: `npm run test:integration -- round-trip`. The suite fails loudly (refuses) when either URL is the production endpoint, when the target equals the source or the application database, or when `INTEGRATION_ALLOW_WRITES` is not `1`. Expected result: 1 file, 41 tests passed. Record the date, the commit and the counts in task 5.8.
+
+## Round trip on real Postgres (tasks 5.7 and 5.8, 2026-11-28, branch feat/backup-restore-4-drill at 167d460)
+
+The owner gave an explicit yes to five commands. The orchestrator ran them, checking the host before each one (not `ep-orange-math`, not a pooler). No URL or password was printed.
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `npx neonctl projects create --name justifia-restore-drill --region-id aws-us-east-2 --org-id org-bitter-shape-05875699 --pg-version 18` | Project `lingering-frog-91671374`, aws-us-east-2, Postgres 18, in the org of the production project (free plan). Its default database `neondb` stays empty for the drill |
+| 2 and 3 | `npx neonctl databases create --name rt_source` and `--name rt_target` | Databases `rt_source` and `rt_target` (owner `neondb_owner`) on endpoint `ep-muddy-lab-bdmubl2k` |
+| 4 | `npm run db:migrate` on `rt_source` and on `rt_target` (direct URL) | 18 migrations each. Read-only check: `Solicitud` 0 and `EventoAuditoria` 0 in both |
+| 5 | `npm run test:integration -- round-trip`, with `INTEGRATION_DATABASE_URL` = `rt_source`, `INTEGRATION_ALLOW_WRITES=1` and `INTEGRATION_RESTORE_DATABASE_URL` = `rt_target` | 1 file, 41 of 41 tests passed on the first run (47.9 s) |
+
+What the passing run settles: `INSERT ... OVERRIDING SYSTEM VALUE` through `jsonb_populate_recordset` works, including the partitioned `EventoAuditoria`. So do the identity reset (`setval` on the partitioned parent) and the jsonb array parameter encoding. The suite also confirmed four behaviours: rows are byte-equal per table, the snapshot is consistent under concurrent inserts, a second restore is refused as `target-not-empty`, and documents missing at the source show up as restore `missing`. The `[PG]` scenarios of BK-2 and BK-8 are covered. `rt_target` is now used and cannot be emptied; the drill uses `neondb`.
