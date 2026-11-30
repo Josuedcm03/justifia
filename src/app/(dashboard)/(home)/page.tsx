@@ -127,7 +127,9 @@ export default async function DashboardPage() {
           ))}
         </div>
       ) : !stats && !featured ? (
-        <p className="text-muted-foreground max-w-prose">{t("empty")}</p>
+        <p className="text-muted-foreground">
+          {t(user.rol === "docente" ? "emptyDocente" : "empty")}
+        </p>
       ) : null}
     </PageFrame>
   );

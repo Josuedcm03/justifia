@@ -187,7 +187,8 @@ describe("DashboardPage (BS-HOME-1)", () => {
   it("shows one short sentence, no cards and no links, to a docente", async () => {
     await renderHome("docente");
 
-    expect(screen.getByText("empty")).toBeInTheDocument();
+    expect(screen.getByText("emptyDocente")).toBeInTheDocument();
+    expect(screen.queryByText("empty")).not.toBeInTheDocument();
     expect(screen.queryAllByRole("link")).toHaveLength(0);
   });
 
@@ -338,6 +339,7 @@ describe("DashboardPage (BS-HOME-1)", () => {
       esMessages.dashboard.subtitle,
       esMessages.dashboard.degraded,
       esMessages.dashboard.empty,
+      esMessages.dashboard.emptyDocente,
       esMessages.dashboard.shortcuts.review,
       esMessages.auth.login.subtitle,
       esMessages.auth.login.isStudent,
@@ -347,6 +349,9 @@ describe("DashboardPage (BS-HOME-1)", () => {
         /backoffice|tu|tienes|Revisa |Accede|Inténtalo|Eres|Regístrate/i,
       );
     }
+    expect(esMessages.dashboard.emptyDocente).toBe(
+      "Los docentes reciben las justificaciones aprobadas por correo institucional. No necesita usar el sistema.",
+    );
     expect(enMessages.dashboard.subtitle).not.toMatch(/backoffice/i);
   });
 

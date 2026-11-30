@@ -57,6 +57,7 @@
     "activeUsers": "Active users",
     "degraded": "The figures could not be loaded. Try again later.",
     "empty": "You have no dashboard shortcuts for now.",
+    "emptyDocente": "Teachers receive approved justifications by institutional email. You do not need to use the system.",
     "shortcuts": {
       "myRequests": "Check the status of your justification requests.",
       "newRequest": "Submit a new justification request.",
