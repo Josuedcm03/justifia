@@ -6,7 +6,12 @@ import { createDbDouble, type Step } from "./test-support/db-double";
 
 vi.mock("server-only", () => ({}));
 
-const { holder } = vi.hoisted(() => ({ holder: { current: null as unknown } }));
+const { holder, recurrence } = vi.hoisted(() => ({
+  holder: { current: null as unknown },
+  // The recurrence read has its own tests; mocking it leaves the scripted
+  // statement order of the db double (and so every pinned call order) untouched.
+  recurrence: vi.fn(),
+}));
 
 vi.mock("@/db", () => ({
   db: new Proxy(
@@ -16,6 +21,10 @@ vi.mock("@/db", () => ({
         (holder.current as Record<string | symbol, unknown>)[prop],
     },
   ),
+}));
+
+vi.mock("@/lib/data/report-recurrence", () => ({
+  listReportRecurrence: recurrence,
 }));
 
 import type { RankingSource } from "@/lib/data/report-rankings";
@@ -42,6 +51,23 @@ const ALL = { periodo: null } as const;
 function toSql(query: { toSQL(): { sql: string; params: unknown[] } }) {
   return query.toSQL();
 }
+
+/** The recurrence map of the reads: every id holds 0 unless said otherwise. */
+function recurrences(
+  entries: Record<number, number> = {},
+): ReadonlyMap<number, number> {
+  return new Map(
+    Array.from({ length: 60 }, (_, at): [number, number] => [
+      at + 1,
+      entries[at + 1] ?? 0,
+    ]),
+  );
+}
+
+beforeEach(() => {
+  recurrence.mockReset();
+  recurrence.mockResolvedValue(recurrences());
+});
 
 function use(script: Step[]) {
   const double = createDbDouble(script);
@@ -313,6 +339,94 @@ describe("loadReportRequests (CR-DET-1..3: fail-soft view)", () => {
     expect(double.exhausted).toBe(true);
   });
 
+  it("Whole-filter count on any page: a row carries the recurrences of the whole filter", async () => {
+    recurrence.mockResolvedValue(recurrences({ 3: 2, 2: 2, 1: 0 }));
+    use([
+      { kind: "select", rows: [{ total: 3 }] },
+      { kind: "select", rows: [request(3), request(2), request(1)] },
+      { kind: "select", rows: [pair(3)] },
+      { kind: "select", rows: periods },
+      { kind: "select", rows: docentes },
+    ]);
+
+    const view = await loadReportRequests(CARRERA, ALL, 1);
+
+    expect(view.rows.map((row) => [row.id, row.recurrences])).toEqual([
+      [3, 2],
+      [2, 2],
+      [1, 0],
+    ]);
+    // One whole-filter pass: scope and filters only, never the page.
+    expect(recurrence).toHaveBeenCalledTimes(1);
+    expect(recurrence).toHaveBeenCalledWith(CARRERA, ALL);
+  });
+
+  it("Explicit zero: a count of 0 is kept, not dropped or blanked", async () => {
+    use([
+      { kind: "select", rows: [{ total: 1 }] },
+      { kind: "select", rows: [request(1)] },
+      { kind: "select", rows: [] },
+      { kind: "select", rows: periods },
+      { kind: "select", rows: docentes },
+    ]);
+
+    const view = await loadReportRequests(CARRERA, ALL, 1);
+
+    expect(view.rows[0].recurrences).toBe(0);
+  });
+
+  it("Screen degrades on a failed read: a rejected recurrence read is degraded, with no partial data", async () => {
+    recurrence.mockRejectedValue(new Error("down"));
+    use([
+      { kind: "select", rows: [{ total: 1 }] },
+      { kind: "select", rows: [request(1)] },
+      { kind: "select", rows: [pair(1)] },
+      { kind: "select", rows: periods },
+      { kind: "select", rows: docentes },
+    ]);
+
+    const view = await loadReportRequests(CARRERA, ALL, 1);
+
+    expect(view).toEqual({
+      rows: [],
+      total: 0,
+      page: 1,
+      pageSize: REPORT_PAGE_SIZE,
+      periods: [],
+      docentes: [],
+      degraded: true,
+    });
+  });
+
+  it("Screen degrades on a missing id: no false zero is written", async () => {
+    recurrence.mockResolvedValue(new Map([[1, 0]]));
+    use([
+      { kind: "select", rows: [{ total: 2 }] },
+      { kind: "select", rows: [request(2), request(1)] },
+      { kind: "select", rows: [pair(2)] },
+      { kind: "select", rows: periods },
+      { kind: "select", rows: docentes },
+    ]);
+
+    const view = await loadReportRequests(CARRERA, ALL, 1);
+
+    expect(view.degraded).toBe(true);
+    expect(view.rows).toEqual([]);
+  });
+
+  it("reads no recurrence when nothing matches", async () => {
+    use([
+      { kind: "select", rows: [{ total: 0 }] },
+      { kind: "select", rows: periods },
+      { kind: "select", rows: docentes },
+    ]);
+
+    const view = await loadReportRequests(CARRERA, ALL, 1);
+
+    expect(view.degraded).toBe(false);
+    expect(recurrence).not.toHaveBeenCalled();
+  });
+
   it("with no match: no rows, no class query, but the filter options still load", async () => {
     const double = use([
       { kind: "select", rows: [{ total: 0 }] },
@@ -466,6 +580,54 @@ describe("listReportExport (CR-XLS-2)", () => {
     expect(rows[1].classes).toEqual([]);
     expect(double.log).toHaveLength(2);
     expect(double.exhausted).toBe(true);
+  });
+
+  it("Whole-filter count on any page: every row carries its recurrences from one whole-filter read", async () => {
+    recurrence.mockResolvedValue(recurrences({ 1: 2, 2: 2, 3: 0 }));
+    use([
+      { kind: "select", rows: [request(1), request(2), request(3)] },
+      { kind: "select", rows: [pair(1)] },
+    ]);
+
+    const rows = await listReportExport(CARRERA, ALL);
+
+    expect(rows.map((row) => [row.id, row.recurrences])).toEqual([
+      [1, 2],
+      [2, 2],
+      [3, 0],
+    ]);
+    expect(recurrence).toHaveBeenCalledTimes(1);
+    expect(recurrence).toHaveBeenCalledWith(CARRERA, ALL);
+  });
+
+  it("Export fails on a failed read: a rejected recurrence read throws, with no rows", async () => {
+    recurrence.mockRejectedValue(new Error("down"));
+    use([
+      { kind: "select", rows: [request(1)] },
+      { kind: "select", rows: [pair(1)] },
+    ]);
+
+    await expect(listReportExport(CARRERA, ALL)).rejects.toThrow("down");
+  });
+
+  it("Export fails on a missing id: the lookup throws instead of writing a false zero", async () => {
+    recurrence.mockResolvedValue(new Map([[1, 0]]));
+    use([
+      { kind: "select", rows: [request(2), request(1)] },
+      { kind: "select", rows: [pair(2)] },
+    ]);
+
+    await expect(listReportExport(CARRERA, ALL)).rejects.toThrow(
+      "recurrence_missing",
+    );
+  });
+
+  it("reads no recurrence when nothing matches", async () => {
+    use([{ kind: "select", rows: [] }]);
+
+    await listReportExport(CARRERA, { periodo: null, docenteId: 99 });
+
+    expect(recurrence).not.toHaveBeenCalled();
   });
 
   it("reads no classes when nothing matches (one statement, zero rows)", async () => {

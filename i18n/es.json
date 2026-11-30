@@ -1916,6 +1916,7 @@
       "columns": {
         "student": "Estudiante",
         "cif": "CIF",
+        "recurrences": "Reincidencias",
         "cause": "Causa",
         "state": "Estado",
         "absence": "Fechas de ausencia",

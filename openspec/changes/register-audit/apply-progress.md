@@ -134,3 +134,7 @@ The owner chose to split the change into two chained PRs:
   2. Students registered before this change have no `usuario.creado` row. Accepted gap (Q3); no backfill.
   3. A CIF typed with hyphens or spaces is stored without them (`normalizeCif`). A CIF stored with a hyphen through another path, such as a test fixture, does not collide with the same digits typed in the form. This is pre-existing behaviour, found while fixing RA-4. It is not a product change.
 - **Production:** registration stays closed (`REGISTRATION_OPEN` is not "true"). The change only takes effect where the switch is on.
+
+## Roadmap renumbering (2026-11-29)
+
+PR #197 merged first, with `report-recurrence` as row 21. When main was merged into `feat/register-audit`, the `register-audit` row became row 22, still "en curso". `sdd-archive` must set row 22 to "archivado".

@@ -406,6 +406,23 @@ describe("ReportsPage dashboard (CR-DASH-1, CR-RANK-2, CR-RANK-3)", () => {
     expect(screen.getAllByText("3 solicitudes").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/4 clases/).length).toBeGreaterThan(0);
   });
+
+  // CR-LIMIT-1: the recurrence count (CR-REC-1) lives only in the request
+  // detail and the workbook; the dashboard shows no recidivism figure, column
+  // or placeholder in either locale.
+  it.each([
+    ["en", /recurrenc/i],
+    ["es", /reincidenc/i],
+  ] as const)(
+    "shows no recidivism on the dashboard (%s)",
+    async (locale, word) => {
+      state.locale = locale;
+
+      const { container } = await renderPage();
+
+      expect(container.textContent).not.toMatch(word);
+    },
+  );
 });
 
 describe("ReportsPage period handling (CR-PERIOD-1, CR-6)", () => {

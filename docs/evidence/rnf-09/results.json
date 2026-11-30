@@ -1,0 +1,91 @@
+{
+  "requirement": "RNF-09",
+  "criterion": "a 10 MB file over a 10 Mbps connection uploads in <= 30 s",
+  "measuredAt": "2026-11-29T06:43:00.326Z",
+  "commit": "7a2add7",
+  "baseUrlHost": "localhost:3100",
+  "browser": "chromium",
+  "file": {
+    "bytes": 10000000,
+    "contentType": "application/pdf"
+  },
+  "throttle": {
+    "method": "CDP Network.emulateNetworkConditions (page session)",
+    "uploadMbps": 10,
+    "offline": false,
+    "latency": 0,
+    "uploadThroughput": 1250000,
+    "downloadThroughput": 12500000
+  },
+  "timer": "file input change event -> list item showing the file name (blob PUT + finalize + page refresh)",
+  "thresholdMs": 30000,
+  "theoreticalMinMs": 8000,
+  "throttleCoversBlobPut": true,
+  "timesMs": [
+    16870,
+    25273,
+    25871,
+    25886,
+    25358
+  ],
+  "medianMs": 25358,
+  "maxMs": 25886,
+  "pass": true,
+  "runs": [
+    {
+      "run": 1,
+      "fileName": "rnf-09-run-1-1795934429999.pdf",
+      "uploadMs": 16870,
+      "blobPutMs": 11555,
+      "blobPathname": "intake/12/6648ec1c-e454-4df8-b01e-2bf668b00b83.pdf",
+      "blobUrl": "https://abr1xorif8lhyxec.private.blob.vercel-storage.com/intake/12/6648ec1c-e454-4df8-b01e-2bf668b00b83.pdf",
+      "removedInUi": true,
+      "screenshot": "run-1.png"
+    },
+    {
+      "run": 2,
+      "fileName": "rnf-09-run-2-1795934452100.pdf",
+      "uploadMs": 25273,
+      "blobPutMs": 8694,
+      "blobPathname": "intake/12/bf6931b1-62eb-48fc-a590-6de8be42450d.pdf",
+      "blobUrl": "https://abr1xorif8lhyxec.private.blob.vercel-storage.com/intake/12/bf6931b1-62eb-48fc-a590-6de8be42450d.pdf",
+      "removedInUi": true,
+      "screenshot": "run-2.png"
+    },
+    {
+      "run": 3,
+      "fileName": "rnf-09-run-3-1795934482954.pdf",
+      "uploadMs": 25871,
+      "blobPutMs": 8821,
+      "blobPathname": "intake/12/061b108f-426a-44f5-a471-474aea4782eb.pdf",
+      "blobUrl": "https://abr1xorif8lhyxec.private.blob.vercel-storage.com/intake/12/061b108f-426a-44f5-a471-474aea4782eb.pdf",
+      "removedInUi": true,
+      "screenshot": "run-3.png"
+    },
+    {
+      "run": 4,
+      "fileName": "rnf-09-run-4-1795934515002.pdf",
+      "uploadMs": 25886,
+      "blobPutMs": 8605,
+      "blobPathname": "intake/12/0e65f31c-a53e-490d-9966-09a020fcddef.pdf",
+      "blobUrl": "https://abr1xorif8lhyxec.private.blob.vercel-storage.com/intake/12/0e65f31c-a53e-490d-9966-09a020fcddef.pdf",
+      "removedInUi": true,
+      "screenshot": "run-4.png"
+    },
+    {
+      "run": 5,
+      "fileName": "rnf-09-run-5-1795934547174.pdf",
+      "uploadMs": 25358,
+      "blobPutMs": 8705,
+      "blobPathname": "intake/12/09c710df-4936-401e-afc7-c1b9cffadf1d.pdf",
+      "blobUrl": "https://abr1xorif8lhyxec.private.blob.vercel-storage.com/intake/12/09c710df-4936-401e-afc7-c1b9cffadf1d.pdf",
+      "removedInUi": true,
+      "screenshot": "run-5.png"
+    }
+  ],
+  "blobCleanup": {
+    "created": 5,
+    "stillPresent": 0,
+    "deleted": 0
+  }
+}

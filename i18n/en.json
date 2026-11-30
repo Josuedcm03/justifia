@@ -1916,6 +1916,7 @@
       "columns": {
         "student": "Student",
         "cif": "CIF",
+        "recurrences": "Recurrences",
         "cause": "Cause",
         "state": "State",
         "absence": "Absence dates",
