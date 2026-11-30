@@ -55,6 +55,10 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((value) => value === "true"),
+  // Commit of the running deploy, set by Vercel (U-02). Server-only: the
+  // dashboard layout passes its short form to the sidebar. Unset outside a
+  // Vercel deploy, where the interface shows "local".
+  VERCEL_GIT_COMMIT_SHA: z.preprocess(unsetWhenEmpty, z.string().optional()),
 });
 
 export const env = envSchema.parse(process.env);

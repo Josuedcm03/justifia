@@ -29,7 +29,8 @@
     "profile": "My profile",
     "trailLabel": "Page location",
     "reports": "Reports",
-    "parameters": "Normative parameters"
+    "parameters": "Normative parameters",
+    "version": "Version"
   },
   "roles": {
     "estudiante": "Student",
