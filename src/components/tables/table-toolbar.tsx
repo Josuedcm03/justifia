@@ -1,17 +1,16 @@
 "use client";
 
-import { Search } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, type FormEvent } from "react";
 
 import { useListNavigation } from "@/components/tables/list-navigation";
+import { SearchInput } from "@/components/tables/search-input";
 import { StatusFilter } from "@/components/tables/status-filter";
 import {
   ToolbarSelect,
   type ToolbarSelectOption,
 } from "@/components/tables/toolbar-select";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseQ, type StatusFilterValue } from "@/lib/list-params";
 
@@ -111,22 +110,14 @@ export function TableToolbar({
           <Label htmlFor={inputId}>{searchLabel}</Label>
           {/* Uncontrolled and keyed by the URL term, so it follows a new
               term (clear, back button) without a state mirror. */}
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
-            />
-            <Input
-              key={q}
-              id={inputId}
-              name="q"
-              type="search"
-              defaultValue={q}
-              placeholder={searchPlaceholder}
-              maxLength={SEARCH_MAX}
-              className="h-11 pl-9"
-            />
-          </div>
+          <SearchInput
+            key={q}
+            id={inputId}
+            name="q"
+            defaultValue={q}
+            placeholder={searchPlaceholder}
+            maxLength={SEARCH_MAX}
+          />
         </div>
         {selects.map((select) => (
           <ToolbarSelect key={select.name} {...select} autoSubmit />
