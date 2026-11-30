@@ -422,7 +422,7 @@ describe("DashboardPage (BS-HOME-1)", () => {
 
       render(
         <SidebarProvider>
-          <AppSidebar rol={rol} nombre="Caller" />
+          <AppSidebar rol={rol} nombre="Caller" version="local" />
         </SidebarProvider>,
       );
       return { homeHrefs, sidebarHrefs: sidebarDestinations() };

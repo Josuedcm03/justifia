@@ -238,3 +238,22 @@ describe("env REGISTRATION_OPEN (student self-registration switch)", () => {
     },
   );
 });
+
+describe("env VERCEL_GIT_COMMIT_SHA (visible version, U-02)", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("exposes the commit Vercel sets on a deploy", async () => {
+    const env = await loadEnv({ VERCEL_GIT_COMMIT_SHA: "a".repeat(40) });
+    expect(env.VERCEL_GIT_COMMIT_SHA).toBe("a".repeat(40));
+  });
+
+  it("treats an unset or empty variable as no commit", async () => {
+    const env = await loadEnv({ VERCEL_GIT_COMMIT_SHA: undefined });
+    expect(env.VERCEL_GIT_COMMIT_SHA).toBeUndefined();
+  });
+});

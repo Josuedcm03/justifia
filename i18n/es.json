@@ -29,7 +29,8 @@
     "profile": "Mi perfil",
     "trailLabel": "Ubicación de la página",
     "reports": "Reportes",
-    "parameters": "Parámetros normativos"
+    "parameters": "Parámetros normativos",
+    "version": "Versión"
   },
   "roles": {
     "estudiante": "Estudiante",

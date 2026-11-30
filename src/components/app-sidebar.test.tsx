@@ -75,7 +75,7 @@ const CURRENT_MARKER =
 function sidebarTree(rol: RolUsuario, nombre = "Ana Perez") {
   return (
     <SidebarProvider>
-      <AppSidebar rol={rol} nombre={nombre} />
+      <AppSidebar rol={rol} nombre={nombre} version="local" />
     </SidebarProvider>
   );
 }
@@ -1227,5 +1227,38 @@ describe("AppSidebar identity block (BS-NAV-2)", () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+});
+
+describe("AppSidebar version (U-02)", () => {
+  function getFooter() {
+    return within(
+      document.querySelector('[data-sidebar="footer"]') as HTMLElement,
+    );
+  }
+
+  it.each([
+    ["es", esMessages.nav.version],
+    ["en", enMessages.nav.version],
+  ] as const)("shows the deployed commit in the footer (%s)", (l, label) => {
+    env.locale = l;
+    render(
+      <SidebarProvider>
+        <AppSidebar rol="estudiante" nombre="Ana Perez" version="afe022e" />
+      </SidebarProvider>,
+    );
+
+    expect(getFooter().getByText(label)).toBeInTheDocument();
+    expect(getFooter().getByText("afe022e")).toBeInTheDocument();
+  });
+
+  it("shows local when no commit is deployed", () => {
+    render(
+      <SidebarProvider>
+        <AppSidebar rol="estudiante" nombre="Ana Perez" version="local" />
+      </SidebarProvider>,
+    );
+
+    expect(getFooter().getByText("local")).toBeInTheDocument();
   });
 });
