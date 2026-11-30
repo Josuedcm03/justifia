@@ -13,6 +13,7 @@ const remisionMock = vi.hoisted(() => ({
   claimRemission: vi.fn(),
   completeBlocked: vi.fn(),
   completeFailed: vi.fn(),
+  completeNotConfigured: vi.fn(),
   completeSent: vi.fn(),
   findApprovingSecretaryId: vi.fn(),
   findTeacherEmail: vi.fn(),
@@ -106,6 +107,7 @@ describe("dispatchRemission (TR-7)", () => {
     remisionMock.loadRequestForRemission.mockResolvedValue(context());
     remisionMock.completeSent.mockResolvedValue(true);
     remisionMock.completeFailed.mockResolvedValue(true);
+    remisionMock.completeNotConfigured.mockResolvedValue(true);
     remisionMock.completeBlocked.mockResolvedValue(true);
     remisionMock.refreshRemissionEmail.mockResolvedValue(true);
     remisionMock.findTeacherEmail.mockResolvedValue(null);
@@ -252,17 +254,49 @@ describe("dispatchRemission (TR-7)", () => {
       },
     );
 
-    it("a missing mail configuration leaves it pending with not_configured", async () => {
+    // Escalation task 13b.8: the provider never saw the message, so it is not
+    // a failure: no remision.fallida row, and the attempt is given back.
+    it("a missing mail configuration releases the claim without a failure", async () => {
       const { deps, mail } = setup();
       mail.failWith("not_configured");
 
       const result = await dispatchRemission(31, trigger, deps);
 
-      expect(result).toEqual({ outcome: "failed", codigo: "not_configured" });
-      expect(remisionMock.completeFailed).toHaveBeenCalledWith(
-        claim(),
-        expect.objectContaining({ codigo: "not_configured" }),
+      expect(result).toEqual({
+        outcome: "skipped",
+        reason: "not_configured",
+        motivo: null,
+      });
+      expect(remisionMock.completeNotConfigured).toHaveBeenCalledWith(claim(), {
+        now: NOW,
+        actorId: ACTOR,
+      });
+      expect(remisionMock.completeFailed).not.toHaveBeenCalled();
+      expect(remisionMock.completeSent).not.toHaveBeenCalled();
+    });
+
+    it("reports the earlier failure a released remission keeps", async () => {
+      const { deps, mail } = setup();
+      remisionMock.claimRemission.mockResolvedValue(
+        claim({ motivoCodigo: "error_envio" }),
       );
+      mail.failWith("not_configured");
+
+      await expect(dispatchRemission(31, trigger, deps)).resolves.toEqual({
+        outcome: "skipped",
+        reason: "not_configured",
+        motivo: "error_envio",
+      });
+    });
+
+    it("reports a lost claim when the unconfigured release matches nothing", async () => {
+      const { deps, mail } = setup();
+      remisionMock.completeNotConfigured.mockResolvedValue(false);
+      mail.failWith("not_configured");
+
+      await expect(dispatchRemission(31, trigger, deps)).resolves.toEqual({
+        outcome: "lost",
+      });
     });
 
     it("hands the audit only a closed code, never provider text", async () => {

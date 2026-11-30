@@ -177,6 +177,18 @@ describe("resendRemissionAction (RF-09 c)", () => {
       "sin_correo",
     ],
     ["pendiente", { outcome: "skipped" }, "pendiente", null],
+    [
+      "pendiente",
+      { outcome: "skipped", reason: "not_configured", motivo: null },
+      "pendiente",
+      null,
+    ],
+    [
+      "pendiente",
+      { outcome: "skipped", reason: "not_configured", motivo: "error_envio" },
+      "pendiente",
+      "error_envio",
+    ],
     ["pendiente", { outcome: "lost" }, "pendiente", null],
   ])(
     "dispatches a %s remission by manual resend and maps %j to %s",

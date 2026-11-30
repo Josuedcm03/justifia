@@ -35,6 +35,7 @@ import { MAX_AUTO_ATTEMPTS, RETRY_BATCH_SIZE } from "@/lib/remission/limits";
 import type { PlanBlocker, PlanDocument } from "@/lib/remission/plan";
 import {
   claimableStates,
+  reasonAfterUnconfiguredRelease,
   type RemissionReason,
   type RemissionState,
   type RemissionTrigger,
@@ -151,6 +152,30 @@ export function completeFailed(
       intentos: claim.intentos,
       codigo: args.codigo,
     }),
+  );
+}
+
+/**
+ * The mail service is not configured yet, so the provider never saw the
+ * message (escalation task 13b.8): the remission stays `pendiente` with no
+ * failure, the attempt is given back and the claim is released. No audit row
+ * is written because nothing was sent or decided.
+ */
+export function completeNotConfigured(
+  claim: RemissionClaim,
+  args: Pick<Completion, "now" | "actorId">,
+): Promise<boolean> {
+  return completeHeld(
+    remision,
+    claim,
+    args.actorId,
+    {
+      estado: "pendiente",
+      motivoCodigo: reasonAfterUnconfiguredRelease(claim),
+      ...attemptGivenBack(remision, "not_configured"),
+      ...claimRelease(args.now),
+    },
+    [],
   );
 }
 

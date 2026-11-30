@@ -70,8 +70,12 @@ export async function resendRemissionAction(
           estado: "bloqueada",
           motivo: result.motivo as RemissionReason,
         };
+      case "skipped":
+        // Another attempt holds it, or the mail service is not configured yet
+        // and the remission keeps its stored reason: still pending.
+        return { ok: true, estado: "pendiente", motivo: result.motivo ?? null };
       default:
-        // Another attempt holds it, or the lease was taken over: still pending.
+        // The lease was taken over meanwhile: still pending.
         return { ok: true, estado: "pendiente", motivo: null };
     }
   } catch (error) {

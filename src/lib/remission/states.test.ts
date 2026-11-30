@@ -7,6 +7,7 @@ import {
   claimableStates,
   isRemissionReason,
   isRemissionState,
+  reasonAfterUnconfiguredRelease,
 } from "./states";
 
 describe("remission constants (TR-2)", () => {
@@ -55,5 +56,32 @@ describe("claimableStates (trigger -> allowed source states)", () => {
     for (const trigger of REMISSION_TRIGGERS) {
       expect(claimableStates(trigger)).not.toContain("enviada");
     }
+  });
+});
+
+// Escalation task 13b.8: an unconfigured mail service is not a send failure.
+describe("reasonAfterUnconfiguredRelease", () => {
+  it("keeps the reason of a pending remission, an earlier failure included", () => {
+    expect(
+      reasonAfterUnconfiguredRelease({
+        estado: "pendiente",
+        motivoCodigo: null,
+      }),
+    ).toBeNull();
+    expect(
+      reasonAfterUnconfiguredRelease({
+        estado: "pendiente",
+        motivoCodigo: "error_envio",
+      }),
+    ).toBe("error_envio");
+  });
+
+  it("clears the blocker of a bloqueada remission the plan found sendable", () => {
+    expect(
+      reasonAfterUnconfiguredRelease({
+        estado: "bloqueada",
+        motivoCodigo: "sin_correo",
+      }),
+    ).toBeNull();
   });
 });
