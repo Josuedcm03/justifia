@@ -44,3 +44,17 @@ export function claimableStates(
     ? ["pendiente", "bloqueada"]
     : ["pendiente"];
 }
+
+/**
+ * The reason a remission keeps when an attempt is released because the mail
+ * service is not configured yet (escalation task 13b.8). A pending one keeps
+ * its reason, an earlier send failure included. A `bloqueada` one reached the
+ * send only because the plan found it sendable, so its blocker no longer
+ * holds. One rule for the stored row and for what the resend control reports.
+ */
+export function reasonAfterUnconfiguredRelease(claim: {
+  estado: RemissionState;
+  motivoCodigo: RemissionReason | null;
+}): RemissionReason | null {
+  return claim.estado === "bloqueada" ? null : claim.motivoCodigo;
+}

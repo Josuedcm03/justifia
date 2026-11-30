@@ -65,6 +65,12 @@ per remission) and by manual resend.
 - WHEN sent successfully
 - THEN it is `enviada` with a send time recorded (RF-09 c)
 
+#### Scenario: Mail service not configured
+- GIVEN the mail service has no keys yet and answers `not_configured`
+- WHEN a remission is sent
+- THEN it stays `pendiente` with the reason it had, no `remision.fallida` row
+  is written and the attempt is not counted (escalation task 13b.8)
+
 #### Scenario: Concurrent attempts
 - GIVEN two simultaneous send attempts on one remission
 - WHEN both complete
