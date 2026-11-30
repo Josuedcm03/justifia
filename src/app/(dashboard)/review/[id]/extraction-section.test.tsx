@@ -23,6 +23,12 @@ vi.mock("@/app/(dashboard)/review/[id]/document-data-actions", () => ({
 const en = messages.en.review;
 const es = messages.es.review;
 
+/** The "i" next to the title is a button too; the controls are the others. */
+const controlsOf = (root: HTMLElement) =>
+  within(root).queryAllByRole("button", {
+    name: (name) => name !== messages.en.common.moreInfo,
+  });
+
 const COMPLETE: ExtractionRowView = {
   state: "completada",
   studentName: "Ana Lopez",
@@ -113,7 +119,7 @@ describe("ExtractionSection data (RF-11 a, RF-11 b)", () => {
     );
   });
 
-  it("labels the name as read from the document and says it is not compared", () => {
+  it("labels the name as read from the document and says it is not compared, behind the i", async () => {
     show(list(item(1, COMPLETE)));
 
     expect(
@@ -121,7 +127,14 @@ describe("ExtractionSection data (RF-11 a, RF-11 b)", () => {
         selector: "dt",
       }),
     ).toBeInTheDocument();
-    expect(section()).toHaveTextContent(en.extraction.note);
+    // The note only explains: it opens from the "i" next to the title.
+    expect(screen.queryByText(en.extraction.note)).toBeNull();
+    await userEvent.click(
+      within(section()).getByRole("button", {
+        name: messages.en.common.moreInfo,
+      }),
+    );
+    expect(await screen.findByText(en.extraction.note)).toBeInTheDocument();
     expect(en.extraction.note).toMatch(/not compared/);
   });
 
@@ -241,7 +254,7 @@ describe("ExtractionSection states (RF-11)", () => {
 
     expect(section()).toHaveTextContent(en.extraction.states.extracting);
     expect(section()).not.toHaveTextContent(en.extraction.states.unavailable);
-    expect(within(section()).queryAllByRole("button")).toHaveLength(0);
+    expect(controlsOf(section())).toHaveLength(0);
     expect(within(section()).queryAllByRole("link")).toHaveLength(0);
     expect(section()).not.toHaveTextContent("Ana Lopez");
   });
@@ -251,7 +264,7 @@ describe("ExtractionSection states (RF-11)", () => {
 
     expect(section()).toHaveTextContent(en.extraction.states.unavailable);
     expect(section()).not.toHaveTextContent(en.extraction.states.extracting);
-    expect(within(section()).queryAllByRole("button")).toHaveLength(0);
+    expect(controlsOf(section())).toHaveLength(0);
     expect(within(section()).queryAllByRole("link")).toHaveLength(0);
     expect(within(section()).queryAllByRole("textbox")).toHaveLength(0);
   });
@@ -694,7 +707,7 @@ describe("ExtractionSection manual data form (RF-14 c, MD-23, MD-27)", () => {
     expect(within(section()).queryAllByRole("heading", { level: 3 })).toEqual(
       [],
     );
-    expect(within(section()).queryAllByRole("button")).toEqual([]);
+    expect(controlsOf(section())).toEqual([]);
   });
 
   it("offers one form per current document, and each one names its document", async () => {
@@ -770,7 +783,7 @@ describe("ExtractionSection manual data form (RF-14 c, MD-23, MD-27)", () => {
       { requestState: "aprobada", editable: false },
     );
 
-    expect(within(section()).queryAllByRole("button")).toEqual([]);
+    expect(controlsOf(section())).toEqual([]);
     expect(within(section()).queryAllByRole("textbox")).toEqual([]);
     expect(within(section()).queryAllByRole("form")).toEqual([]);
     expect(fact(en.extraction.fields.issuer)).toHaveTextContent(
@@ -785,7 +798,7 @@ describe("ExtractionSection manual data form (RF-14 c, MD-23, MD-27)", () => {
     expect(
       within(section()).getByText(en.extraction.degraded),
     ).toBeInTheDocument();
-    expect(within(section()).queryAllByRole("button")).toEqual([]);
+    expect(controlsOf(section())).toEqual([]);
   });
 
   it("keeps the title the section already had (decision 0.1 b)", () => {

@@ -1552,7 +1552,7 @@
     "detail": {
       "title": "Solicitud de {name}",
       "unnamed": "Estudiante sin nombre",
-      "description": "Solicitud {id}, presentada el {date}.",
+      "description": "Solicitud {id}, presentada el {date}",
       "back": "Volver a la cola",
       "notSet": "Sin dato",
       "states": {
@@ -1561,6 +1561,11 @@
         "aprobada": "Aprobada",
         "rechazada": "Rechazada",
         "en_revision_coordinacion": "En revisión de coordinación"
+      },
+      "deadlineInline": {
+        "en_plazo": "En plazo ({date})",
+        "por_vencer": "Por vencer ({date})",
+        "vencida": "Vencida ({date})"
       },
       "changes": {
         "title": "Cambios desde la devolución",
@@ -1593,17 +1598,15 @@
         "period": "Fechas de la inasistencia",
         "presented": "Presentada",
         "resubmitted": "Reenviada",
-        "deadline": "Plazo",
         "name": "Nombre",
         "cif": "CIF",
         "career": "Carrera",
-        "email": "Correo",
-        "consent": "Consentimiento"
+        "email": "Correo"
       },
       "period": "{start} al {end}",
       "consent": {
-        "recorded": "Versión {version}, {date}",
-        "notRecorded": "No registrado (presentada antes de que existiera el consentimiento)"
+        "line": "Consentimiento: versión {version}, {date}",
+        "lineNotRecorded": "Consentimiento: no registrado (presentada antes de que existiera el consentimiento)"
       },
       "subject": {
         "group": "Grupo {number}",

@@ -1552,7 +1552,7 @@
     "detail": {
       "title": "Request from {name}",
       "unnamed": "Unnamed student",
-      "description": "Request {id}, presented {date}.",
+      "description": "Request {id}, presented {date}",
       "back": "Back to the queue",
       "notSet": "Not set",
       "states": {
@@ -1561,6 +1561,11 @@
         "aprobada": "Approved",
         "rechazada": "Rejected",
         "en_revision_coordinacion": "In coordination review"
+      },
+      "deadlineInline": {
+        "en_plazo": "On time ({date})",
+        "por_vencer": "Due soon ({date})",
+        "vencida": "Overdue ({date})"
       },
       "changes": {
         "title": "Changes since the return",
@@ -1593,17 +1598,15 @@
         "period": "Absence dates",
         "presented": "Presented",
         "resubmitted": "Resubmitted",
-        "deadline": "Deadline",
         "name": "Name",
         "cif": "CIF",
         "career": "Career",
-        "email": "Email",
-        "consent": "Consent"
+        "email": "Email"
       },
       "period": "{start} to {end}",
       "consent": {
-        "recorded": "Version {version}, {date}",
-        "notRecorded": "Not recorded (presented before consent existed)"
+        "line": "Consent: version {version}, {date}",
+        "lineNotRecorded": "Consent: not recorded (presented before consent existed)"
       },
       "subject": {
         "group": "Group {number}",

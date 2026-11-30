@@ -191,7 +191,6 @@ describe("design system: cards and sections (§4.1, §5 Card)", () => {
             reenviadaEn: null,
           } as never
         }
-        deadline={null}
       />,
     );
 

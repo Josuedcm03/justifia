@@ -194,26 +194,36 @@ describe("review messages", () => {
 
   // Scenario "Translation keys present" (request-review): the staff consent fact.
   it.each(catalogs)(
-    "%s words the consent fact and both of its states",
+    "%s words the consent line and both of its states",
     (_l, m) => {
       const d = m.review.detail;
 
-      expect(d.fields.consent.trim().length).toBeGreaterThan(0);
-      expect(d.consent.recorded).toContain("{version}");
-      expect(d.consent.recorded).toContain("{date}");
-      expect(d.consent.notRecorded.trim().length).toBeGreaterThan(0);
-      expect(d.consent.notRecorded).not.toBe(d.consent.recorded);
+      expect(d.consent.line).toContain("{version}");
+      expect(d.consent.line).toContain("{date}");
+      expect(d.consent.lineNotRecorded.trim().length).toBeGreaterThan(0);
+      expect(d.consent.lineNotRecorded).not.toBe(d.consent.line);
     },
   );
 
-  it("words the legacy consent label as a neutral fact in each language", () => {
-    expect(es.review.detail.consent.notRecorded).toBe(
-      "No registrado (presentada antes de que existiera el consentimiento)",
+  it("words the legacy consent line as a neutral fact in each language", () => {
+    expect(es.review.detail.consent.lineNotRecorded).toBe(
+      "Consentimiento: no registrado (presentada antes de que existiera el consentimiento)",
     );
-    expect(en.review.detail.consent.notRecorded).toBe(
-      "Not recorded (presented before consent existed)",
+    expect(en.review.detail.consent.lineNotRecorded).toBe(
+      "Consent: not recorded (presented before consent existed)",
     );
   });
+
+  it.each(catalogs)(
+    "%s words the inline deadline of the detail header",
+    (_l, m) => {
+      const inline = m.review.detail.deadlineInline;
+
+      for (const text of [inline.en_plazo, inline.por_vencer, inline.vencida]) {
+        expect(text).toContain("{date}");
+      }
+    },
+  );
 
   // Scenario "Translation keys present" (request-review): the state tabs, the
   // paused-deadline badge and the texts of the two new tabs.

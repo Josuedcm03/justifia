@@ -218,6 +218,23 @@ async function renderPage(id = "12") {
 const en = messages.en.review.detail;
 const dec = messages.en.review.decision;
 
+/** The "i" next to a title is a button too; the controls are the others. */
+const controlsOf = (root: HTMLElement) =>
+  within(root).queryAllByRole("button", {
+    name: (name) => name !== messages.en.common.moreInfo,
+  });
+
+/** The line under the title: the request, its state and its deadline. */
+const headerLine = () =>
+  screen.getByText(/^Request 12, presented/).parentElement as HTMLElement;
+
+/** Opens the "i" of a section so its explanation shows. */
+async function openHint(root: HTMLElement) {
+  await userEvent.click(
+    within(root).getByRole("button", { name: messages.en.common.moreInfo }),
+  );
+}
+
 beforeAll(async () => {
   Page = (await import("@/app/(dashboard)/review/[id]/page")).default;
 }, 60_000);
@@ -332,7 +349,9 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
     const request = screen.getByRole("region", { name: en.sections.request });
     expect(request).toHaveTextContent("Medical");
     expect(request).toHaveTextContent("Oct 5, 2026 to Oct 7, 2026");
-    expect(request).toHaveTextContent(en.states.pendiente);
+    // The state moved to the header line; the card no longer repeats it.
+    expect(request).not.toHaveTextContent(en.states.pendiente);
+    expect(headerLine()).toHaveTextContent(en.states.pendiente);
     const student = screen.getByRole("region", { name: en.sections.student });
     expect(student).toHaveTextContent("Ana Lopez");
     expect(student).toHaveTextContent("2021-0042");
@@ -344,8 +363,9 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
     await renderPage();
 
     const student = screen.getByRole("region", { name: en.sections.student });
-    expect(within(student).getByText(en.fields.consent)).toBeInTheDocument();
-    expect(student).toHaveTextContent("Version 2026-10-20, Oct 8, 2026");
+    expect(student).toHaveTextContent(
+      "Consent: version 2026-10-20, Oct 8, 2026",
+    );
     expect(student.textContent).toMatch(/2:05\s?PM/);
   });
 
@@ -356,7 +376,7 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
 
     const student = screen.getByRole("region", { name: en.sections.student });
     expect(student).toHaveTextContent(
-      "Not recorded (presented before consent existed)",
+      "Consent: not recorded (presented before consent existed)",
     );
     expect(within(student).queryByRole("alert")).toBeNull();
   });
@@ -369,7 +389,9 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
     await renderPage();
 
     const student = screen.getByRole("region", { name: en.sections.student });
-    expect(student).toHaveTextContent("Version 2026-10-20, Oct 8, 2026");
+    expect(student).toHaveTextContent(
+      "Consent: version 2026-10-20, Oct 8, 2026",
+    );
     expect(student).not.toHaveTextContent("Oct 12, 2026");
   });
 
@@ -436,13 +458,16 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the deadline of a pending request", async () => {
+  it("shows the state and the deadline with its date in the header line of a pending request", async () => {
     await renderPage();
-    const request = screen.getByRole("region", { name: en.sections.request });
-    expect(request).toHaveTextContent(en.fields.deadline);
-    expect(request).toHaveTextContent(
-      /On time|Due within 1 business day|Overdue/,
+
+    expect(headerLine()).toHaveTextContent(
+      /Pending.*(On time|Due soon|Overdue) \([A-Z][a-z]{2} \d{1,2}\)/,
     );
+    // Not in the card any more.
+    expect(
+      screen.getByRole("region", { name: en.sections.request }),
+    ).not.toHaveTextContent(/On time|Due soon|Overdue/);
   });
 
   it("starts the deadline at the start a coordination answer stored (RN-08)", async () => {
@@ -457,9 +482,7 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
         detail({ presentadaEn: new Date("2026-10-12T16:00:00Z") }),
       );
       const { unmount } = await renderPage();
-      expect(
-        screen.getByRole("region", { name: en.sections.request }),
-      ).toHaveTextContent("Due Oct 14, 2026");
+      expect(headerLine()).toHaveTextContent("(Oct 14)");
       unmount();
 
       // The answer stored Thursday 15th: the deadline moves to Monday 19th.
@@ -470,9 +493,7 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
         }),
       );
       await renderPage();
-      expect(
-        screen.getByRole("region", { name: en.sections.request }),
-      ).toHaveTextContent("Due Oct 19, 2026");
+      expect(headerLine()).toHaveTextContent("(Oct 19)");
     } finally {
       vi.useRealTimers();
     }
@@ -520,9 +541,11 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
 
       await renderPage();
 
-      const request = screen.getByRole("region", { name: en.sections.request });
-      expect(request).toHaveTextContent("Due Oct 15, 2026");
-      expect(request).toHaveTextContent("Due within 1 business day");
+      expect(headerLine()).toHaveTextContent("Due soon (Oct 15)");
+      expect(screen.getByText("Due soon (Oct 15)")).toHaveAttribute(
+        "title",
+        "Due within 1 business day",
+      );
     });
 
     it("moves the deadline from Wednesday to Thursday when Tuesday joins the calendar", async () => {
@@ -535,9 +558,7 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
 
       await renderPage();
 
-      expect(
-        screen.getByRole("region", { name: en.sections.request }),
-      ).toHaveTextContent("Due Oct 15, 2026");
+      expect(headerLine()).toHaveTextContent("(Oct 15)");
     });
 
     it.each([
@@ -559,8 +580,8 @@ describe("ReviewDetailPage content (RF-06, RF-08 b)", () => {
 
         await renderPage();
 
-        const name = messages[locale].review.detail.sections.request;
-        expect(screen.getByRole("region", { name })).toHaveTextContent(text);
+        // The alert window is the hover wording of the due-soon badge.
+        expect(screen.getByTitle(text)).toBeInTheDocument();
       },
     );
   });
@@ -632,11 +653,11 @@ describe("ReviewDetailPage decision panel (RF-07, RN-16)", () => {
       ]) {
         expect(screen.queryByRole("button", { name })).toBeNull();
       }
-      const request = screen.getByRole("region", { name: en.sections.request });
-      expect(request).toHaveTextContent(
+      expect(headerLine()).toHaveTextContent(
         en.states[estado as keyof typeof en.states],
       );
-      expect(request).not.toHaveTextContent(en.fields.deadline);
+      // Only a pending request carries a deadline.
+      expect(headerLine()).not.toHaveTextContent(/On time|Due soon|Overdue/);
     },
   );
 
@@ -1306,7 +1327,7 @@ describe("ReviewDetailPage escalate action (RF-10 a, E17)", () => {
     expect(
       within(panel).getByRole("button", { name: esc.dialog.trigger }),
     ).toBeInTheDocument();
-    expect(within(panel).getAllByRole("button")).toHaveLength(4);
+    expect(controlsOf(panel)).toHaveLength(4);
     expect(accountsMock).toHaveBeenCalledWith(12);
   });
 
@@ -1342,7 +1363,7 @@ describe("ReviewDetailPage escalate action (RF-10 a, E17)", () => {
       "Ingenieria Civil has no registered coordination; ask the administrator to create the account.",
     );
     // The three decisions stay available.
-    expect(within(panel).getAllByRole("button")).toHaveLength(3);
+    expect(controlsOf(panel)).toHaveLength(3);
   });
 
   it("falls back to the snapshot career name when the student has no live career", async () => {
@@ -1375,7 +1396,11 @@ function controlsOutsideDocuments() {
   const docs = screen.getByRole("region", { name: en.sections.documents });
   return screen
     .queryAllByRole("button")
-    .filter((button) => !docs.contains(button));
+    .filter(
+      (button) =>
+        !docs.contains(button) &&
+        button.getAttribute("aria-label") !== messages.en.common.moreInfo,
+    );
 }
 
 describe("ReviewDetailPage escalation history (RF-10, RN-16)", () => {
@@ -1559,7 +1584,11 @@ describe("ReviewDetailPage coordination answer banner (FE-3, FE-4, RF-16 c)", ()
 
     await renderPage();
 
-    const description = screen.getByText(en.decisionPanel.descriptionAnswered);
+    // The panel text is behind the "i" next to the title.
+    await openHint(screen.getByRole("region", { name: en.sections.decision }));
+    const description = await screen.findByText(
+      en.decisionPanel.descriptionAnswered,
+    );
     expect(description).toHaveTextContent("Coordination has already answered");
     expect(description.textContent).not.toMatch(/escalat/i);
     expect(screen.queryByText(en.decisionPanel.description)).toBeNull();
@@ -1573,7 +1602,8 @@ describe("ReviewDetailPage coordination answer banner (FE-3, FE-4, RF-16 c)", ()
 
     await renderPage();
 
-    const description = screen.getByText(en.decisionPanel.description);
+    await openHint(screen.getByRole("region", { name: en.sections.decision }));
+    const description = await screen.findByText(en.decisionPanel.description);
     expect(description.textContent).toContain(esc.dialog.trigger);
     expect(screen.queryByText(en.decisionPanel.descriptionAnswered)).toBeNull();
   });
@@ -1586,11 +1616,7 @@ describe("ReviewDetailPage coordination answer banner (FE-3, FE-4, RF-16 c)", ()
     await renderPage();
 
     const panel = screen.getByRole("region", { name: en.sections.decision });
-    expect(
-      within(panel)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual([
+    expect(controlsOf(panel).map((button) => button.textContent)).toEqual([
       dec.approve.trigger,
       dec.return.trigger,
       dec.reject.trigger,
@@ -2093,8 +2119,8 @@ describe("ReviewDetailPage validation signals (RF-05, RN-15, RNF-01)", () => {
     await renderPage();
 
     const panel = screen.getByRole("region", { name: en.sections.decision });
-    expect(within(panel).getAllByRole("button")).toHaveLength(4);
-    expect(within(signalsRegion()).queryAllByRole("button")).toHaveLength(0);
+    expect(controlsOf(panel)).toHaveLength(4);
+    expect(controlsOf(signalsRegion())).toHaveLength(0);
     expect(within(signalsRegion()).queryAllByRole("link")).toHaveLength(0);
   });
 
@@ -2109,9 +2135,7 @@ describe("ReviewDetailPage validation signals (RF-05, RN-15, RNF-01)", () => {
       await renderPage();
 
       expect(
-        within(
-          screen.getByRole("region", { name: en.sections.decision }),
-        ).getAllByRole("button"),
+        controlsOf(screen.getByRole("region", { name: en.sections.decision })),
       ).toHaveLength(4);
     },
   );

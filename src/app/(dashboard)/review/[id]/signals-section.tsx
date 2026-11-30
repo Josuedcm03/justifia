@@ -197,7 +197,7 @@ function NotEvaluableList({
       <h3 id="signals-not-evaluable-title" className="text-sm font-semibold">
         {t("notEvaluable.title")}
       </h3>
-      <p className="text-muted-foreground max-w-prose text-sm">
+      <p className="text-muted-foreground text-sm">
         {t("notEvaluable.description")}
       </p>
       <ul
@@ -240,7 +240,17 @@ export function SignalsSection({
   const verdictText = t(`verdict.${data?.verdict ?? "inconclusive"}`);
 
   return (
-    <Section id="signals" title={t("title")}>
+    <Section
+      id="signals"
+      title={t("title")}
+      // What the suggestion is and is not is explanation, so it opens from the
+      // "i"; the verdict line below stays visible.
+      hint={
+        signals.degraded || data === null
+          ? undefined
+          : t(audience === "coordination" ? "coordinationNote" : "note")
+      }
+    >
       {signals.degraded || data === null ? (
         <DegradedAlert message={t("degraded")} />
       ) : (
@@ -258,9 +268,6 @@ export function SignalsSection({
                   signals: presentNames.join(", "),
                 })
               : t("verdict.line", { verdict: verdictText })}
-          </p>
-          <p className="text-muted-foreground max-w-prose text-sm">
-            {t(audience === "coordination" ? "coordinationNote" : "note")}
           </p>
           <dl className="grid gap-4 sm:grid-cols-2">
             {data.results.map((result) => (
