@@ -1136,6 +1136,14 @@
       "sessions": 0,
       "memories": 20,
       "prompts": 0
+    },
+    {
+      "id": "db25377d",
+      "created_by": "jdkno",
+      "created_at": "2026-11-30T02:01:09Z",
+      "sessions": 0,
+      "memories": 1,
+      "prompts": 0
     }
   ]
 }
