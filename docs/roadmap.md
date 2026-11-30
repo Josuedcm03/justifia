@@ -27,6 +27,7 @@ remiten a ese archivo.
 | 18  | `manual-document-data`     | RF-14 (a) a (d); RF-05 (e); RN-11, RN-12, RN-13, RN-24; RNF-14 (solo el mapa tipo-causa) | Armando | No                | archivado |
 | 19  | `docente-maintenance`      | RF-12 (a), (b) de docentes; RNF-01, RNF-06 (a), RNF-12, RNF-13 (b)                   | Armando     | No                   | archivado |
 | 20  | `backup-restore`           | RNF-08                                                                                                                                                                           | Armando     | No                   | archivado |
+| 21  | `register-audit`           | RNF-06 (a)                                                                           | Josué       | No                   | en curso  |
 
 **Notas:**
 
