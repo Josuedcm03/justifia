@@ -102,7 +102,7 @@ export function DecisionSection({
       ) : null}
       {correctHref ? (
         <div className="flex flex-col gap-3">
-          <p className="text-muted-foreground max-w-prose text-sm">
+          <p className="text-muted-foreground text-sm">
             {t("decision.correctHint")}
           </p>
           <Link

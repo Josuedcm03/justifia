@@ -177,7 +177,7 @@ export function EscalationSection({
                 </span>
               </div>
             ) : (
-              <p className="text-muted-foreground max-w-prose text-sm">
+              <p className="text-muted-foreground text-sm">
                 {t("section.waiting")}
               </p>
             )}

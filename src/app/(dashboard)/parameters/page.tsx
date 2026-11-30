@@ -35,10 +35,13 @@ export default async function ParametersPage() {
 
   return (
     <PageFrame>
-      <PageHeader title={t("title")} description={t("subtitle")} />
-      <p className="text-muted-foreground max-w-prose text-sm">
-        {t("effectNote")}
-      </p>
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        // When a change takes effect is explanation (NP-13): it opens from the
+        // "i" next to the title instead of taking a paragraph.
+        hint={t("effectNote")}
+      />
       <ScalarsForm action={saveScalarParametersAction} fields={scalars} />
       <CalendarSection
         action={saveCalendarAction}

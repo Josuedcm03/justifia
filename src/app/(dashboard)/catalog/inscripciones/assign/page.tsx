@@ -53,9 +53,7 @@ export default async function AssignPage({
           <h2 className="text-foreground font-medium">
             {t("noFacultad.title")}
           </h2>
-          <p className="text-muted-foreground max-w-prose">
-            {t("noFacultad.message")}
-          </p>
+          <p className="text-muted-foreground">{t("noFacultad.message")}</p>
         </section>
       </PageFrame>
     );

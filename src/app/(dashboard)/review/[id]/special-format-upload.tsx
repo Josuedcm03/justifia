@@ -119,9 +119,7 @@ export function SpecialFormatUpload({
         </div>
       ) : (
         <>
-          <p className="text-muted-foreground max-w-prose text-sm">
-            {t("hint", { size })}
-          </p>
+          <p className="text-muted-foreground text-sm">{t("hint", { size })}</p>
           <input
             ref={picker}
             type="file"

@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_PARAMETERS } from "@/lib/parameters/registry";
@@ -110,10 +111,28 @@ describe("ParametersPage", () => {
     }
   });
 
-  it("states once when a change takes effect (NP-13)", async () => {
+  it("states once when a change takes effect, behind the i next to the title (NP-13)", async () => {
     await renderPage();
 
-    expect(screen.getAllByText("effectNote")).toHaveLength(1);
+    // Explanation, not a warning: it opens from the "i" instead of a paragraph.
+    expect(screen.queryByText("effectNote")).toBeNull();
+    const title = screen.getByRole("heading", { level: 1 });
+    await userEvent.click(
+      within(title.parentElement as HTMLElement).getByRole("button", {
+        name: "moreInfo",
+      }),
+    );
+
+    expect(await screen.findAllByText("effectNote")).toHaveLength(1);
+  });
+
+  it("opens each section description from its own i, not from a paragraph", async () => {
+    await renderPage();
+
+    expect(screen.queryByText("description")).toBeNull();
+    // One "i" for the page note and one for each of the three sections that
+    // carry a description (the scalars section has none).
+    expect(screen.getAllByRole("button", { name: "moreInfo" })).toHaveLength(4);
   });
 
   it("mounts the scalars section with the values in force", async () => {

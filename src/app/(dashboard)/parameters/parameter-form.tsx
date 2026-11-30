@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { type ReactNode, startTransition, useActionState, useId } from "react";
 
+import { InfoHint } from "@/components/info-hint";
 import type { ParameterFormState } from "@/lib/parameters/form-state";
 
 // What the four sections of the parameters page share: the section card with
@@ -54,15 +55,12 @@ export function ParameterSection({
       aria-labelledby={titleId}
       className="border-border bg-card shadow-soft flex flex-col gap-5 rounded-xl border p-6"
     >
-      <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
         <h2 id={titleId} className="text-headline text-foreground">
           {title}
         </h2>
-        {description ? (
-          <p className="text-muted-foreground max-w-prose text-sm">
-            {description}
-          </p>
-        ) : null}
+        {/* What the section does is explanation: it opens from the "i". */}
+        {description ? <InfoHint>{description}</InfoHint> : null}
       </div>
       {children}
     </section>

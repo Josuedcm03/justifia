@@ -30,9 +30,7 @@ export default async function AsignaturasPage({
         <PageHeader title={t("title")} description={t("subtitle")} />
         <section className="border-border bg-card flex flex-col gap-2 rounded-xl border px-6 py-8">
           <h2 className="text-foreground font-medium">{tShared("title")}</h2>
-          <p className="text-muted-foreground max-w-prose">
-            {tShared("message")}
-          </p>
+          <p className="text-muted-foreground">{tShared("message")}</p>
         </section>
       </PageFrame>
     );
