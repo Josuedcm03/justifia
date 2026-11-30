@@ -48,7 +48,7 @@ export default async function UsersPage({
         title={t("title")}
         description={t("subtitle")}
         action={
-          <Link href="/users/new" className={buttonVariants()}>
+          <Link href="/users/new" className={buttonVariants({ size: "lg" })}>
             {t("newButton")}
           </Link>
         }

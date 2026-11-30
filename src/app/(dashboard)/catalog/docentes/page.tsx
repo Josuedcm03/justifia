@@ -48,7 +48,7 @@ export default async function DocentesPage({
         action={
           <Link
             href="/users"
-            className={buttonVariants({ variant: "outline" })}
+            className={buttonVariants({ variant: "outline", size: "lg" })}
           >
             {t("usersLink")}
           </Link>

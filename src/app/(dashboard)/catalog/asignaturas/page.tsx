@@ -69,7 +69,7 @@ export default async function AsignaturasPage({
         title={t("title")}
         description={t("subtitle")}
         action={
-          <Link href={`${BASE}/new`} className={buttonVariants()}>
+          <Link href={`${BASE}/new`} className={buttonVariants({ size: "lg" })}>
             {t("newButton")}
           </Link>
         }

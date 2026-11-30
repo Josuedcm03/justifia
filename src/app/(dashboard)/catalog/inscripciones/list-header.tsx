@@ -28,7 +28,7 @@ export function InscripcionesHeader({
           <Link
             href={ASSIGN_BASE}
             prefetch={false}
-            className={buttonVariants()}
+            className={buttonVariants({ size: "lg" })}
           >
             {t("rowLinks.create")}
           </Link>
