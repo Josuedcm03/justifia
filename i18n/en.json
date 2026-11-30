@@ -56,6 +56,11 @@
     "subtitle": "Where your work in Justifia starts",
     "totalUsers": "Total users",
     "activeUsers": "Active users",
+    "queueCounts": {
+      "pending": "Pending",
+      "overdue": "Overdue",
+      "dueSoon": "Due soon"
+    },
     "degraded": "The figures could not be loaded. Try again later.",
     "empty": "You have no dashboard shortcuts for now.",
     "emptyDocente": "Teachers receive approved justifications by institutional email. You do not need to use the system.",

@@ -56,6 +56,11 @@
     "subtitle": "Inicio de su trabajo en Justifia",
     "totalUsers": "Usuarios totales",
     "activeUsers": "Usuarios activos",
+    "queueCounts": {
+      "pending": "Pendientes",
+      "overdue": "Vencidas",
+      "dueSoon": "Vencen pronto"
+    },
     "degraded": "No se pudieron cargar las cifras. Inténtelo de nuevo más tarde.",
     "empty": "Por ahora no tiene accesos directos en el panel.",
     "emptyDocente": "Los docentes reciben las justificaciones aprobadas por correo institucional. No necesita usar el sistema.",
