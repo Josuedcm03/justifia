@@ -9,7 +9,8 @@
     "hidePassword": "Hide password",
     "tagline": "Your academic absence requests, all in one place.",
     "institution": "Universidad Americana - UAM",
-    "privacyNotice": "Privacy notice"
+    "privacyNotice": "Privacy notice",
+    "moreInfo": "More information"
   },
   "nav": {
     "dashboard": "Dashboard",
