@@ -59,35 +59,29 @@ export default async function DashboardPage() {
           {
             key: "pending",
             label: t("queueCounts.pending"),
-            hint: t("queueCounts.pendingHint"),
             value: summary.pendientes,
             icon: Inbox,
             href: "/review",
             tone: "border-t-primary",
             chip: "bg-primary/10 text-primary",
-            figure: "",
           },
           {
             key: "overdue",
             label: t("queueCounts.overdue"),
-            hint: t("queueCounts.overdueHint"),
             value: summary.vencidas,
             icon: TriangleAlert,
             href: "/review?plazo=vencida",
             tone: "border-t-destructive",
             chip: "bg-destructive/10 text-destructive-ink",
-            figure: summary.vencidas > 0 ? "text-destructive-ink" : "",
           },
           {
             key: "dueSoon",
             label: t("queueCounts.dueSoon"),
-            hint: t("queueCounts.dueSoonHint"),
             value: summary.porVencer,
             icon: Clock,
             href: "/review?plazo=por_vencer",
             tone: "border-t-warning",
             chip: "bg-warning/10 text-warning-ink",
-            figure: summary.porVencer > 0 ? "text-warning-ink" : "",
           },
         ]
       : [];
@@ -105,7 +99,7 @@ export default async function DashboardPage() {
 
   return (
     <PageFrame>
-      <PageHeader title={t("title")} description={t("subtitle")} />
+      <PageHeader title={t("title")} />
 
       {featured ? (
         <Link
@@ -156,13 +150,8 @@ export default async function DashboardPage() {
                   className="text-muted-foreground size-5 transition-transform group-hover:translate-x-0.5"
                 />
               </span>
-              <span className="text-label text-muted-foreground">
-                {card.label}
-              </span>
-              <span className={`text-display tabular-nums ${card.figure}`}>
-                {card.value}
-              </span>
-              <span className="text-muted-foreground text-sm">{card.hint}</span>
+              <span className="text-sm font-medium">{card.label}</span>
+              <span className="text-display tabular-nums">{card.value}</span>
             </Link>
           ))}
         </div>

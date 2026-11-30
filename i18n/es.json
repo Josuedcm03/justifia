@@ -57,12 +57,9 @@
     "totalUsers": "Usuarios totales",
     "activeUsers": "Usuarios activos",
     "queueCounts": {
-      "pending": "Pendientes",
-      "overdue": "Vencidas",
-      "dueSoon": "Vencen pronto",
-      "pendingHint": "Por revisar en su facultad. Ver en la cola.",
-      "overdueHint": "Plazo de remisión vencido. Atiéndalas primero.",
-      "dueSoonHint": "Su plazo vence en los próximos días hábiles."
+      "pending": "Pendientes de revisión",
+      "overdue": "Plazo de remisión vencido",
+      "dueSoon": "Plazo de remisión por vencer"
     },
     "degraded": "No se pudieron cargar las cifras. Inténtelo de nuevo más tarde.",
     "empty": "Por ahora no tiene accesos directos en el panel.",
