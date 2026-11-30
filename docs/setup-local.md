@@ -131,6 +131,32 @@ reales. Para ver solo los reales:
 npx eslint . --rule '{\"prettier/prettier\":[\"error\",{\"endOfLine\":\"auto\"}]}'
 ```
 
+### 2.5 Respaldo y restauración (solo el propietario)
+
+La tarea diaria `/api/cron/backup` (12:00 UTC) copia la base y los documentos a
+un almacén Blob privado, separado del de producción, y conserva las últimas
+siete copias de la base. Solo corre en producción: en local no hace falta
+definir nada, y sin `BACKUP_BLOB_READ_WRITE_TOKEN` la ruta responde
+`not_configured` sin leer la base ni tocar ningún almacén.
+
+La restauración (`npm run backup:restore`) la ejecuta el propietario desde su
+máquina, contra una base vacía y migrada que no sea la de producción. Sus
+variables no van en `.env`: el comando no lee archivos de entorno, así que se
+definen en la sesión de la terminal, solo mientras dura el simulacro.
+
+| Variable                        | Para qué                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `RESTORE_DATABASE_URL`          | base destino, vacía y migrada                                                                         |
+| `RESTORE_ALLOW_WRITES`          | confirmación explícita de escritura (`1`)                                                             |
+| `BACKUP_BLOB_READ_WRITE_TOKEN`  | almacén de respaldo, privado y distinto del de producción (la tarea diaria lo usa solo en producción) |
+| `RESTORE_BLOB_READ_WRITE_TOKEN` | almacén Blob privado nuevo donde se restauran los documentos                                          |
+| `BLOB_READ_WRITE_TOKEN`         | almacén de producción: solo se compara para probar que no es el destino                               |
+| `DATABASE_URL`                  | opcional: la base de la aplicación, solo se compara con el destino                                    |
+
+Los pasos completos, de dónde sale cada valor y cómo se lee el informe están en
+[`docs/restore-runbook.md`](./restore-runbook.md). Ninguna de estas variables
+se guarda en el repositorio ni se comparte por chat.
+
 ## 3. Servidor del modelo (NuExtract3)
 
 El modelo corre en un contenedor de `llama.cpp` con CUDA. La guía completa,

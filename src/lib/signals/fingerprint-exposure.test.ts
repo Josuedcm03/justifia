@@ -8,7 +8,9 @@ import { describe, expect, it } from "vitest";
 // RNF-01, RNF-02). The SHA-256 of a stored file is written once at finalize and
 // read once by the RN-26 lookup. It must never reach a page, response, export,
 // notification, log line or audit payload. This is a source scan: the column
-// may be named in the schema, the finalize path, the Q5 reader and tests only.
+// may be named in the schema, the finalize path, the Q5 reader, the document
+// restore (backup-restore, BK-8: it compares the value with the restored bytes
+// and never prints it) and tests only.
 
 type SourceFile = { path: string; text: string };
 
@@ -17,6 +19,7 @@ const ALLOWED = [
   "src/db/schema.ts",
   "src/lib/data/documentos.ts",
   "src/lib/data/signals.ts",
+  "src/lib/backup/restore/documents.ts",
 ];
 
 const NAMES = /huellaSha256|HuellaSha256/;

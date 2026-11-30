@@ -14,7 +14,7 @@ remiten a ese archivo.
 | 5   | `validation-signals`       | RF-05 (a) a (d); RN-07, RN-09, RN-10, RN-14, RN-15, RN-26                            | Por asignar | Si alcanza el tiempo | archivado |
 | 6   | `escalation`               | RF-10, RF-15; RN-20                                                                  | Por asignar | No                   | archivado |
 | 7   | `coordination-reports`     | RF-18; RF-13 (a), (b), (d)                                                           | Por asignar | No                   | archivado |
-| 8   | `normative-parameters`     | RNF-14                                                                               | Por asignar | No                   | pendiente |
+| 8   | `normative-parameters`     | RNF-14; RN-01, RN-04, RN-07, RN-08, RN-13, RN-14, RN-23; RNF-01, RNF-06, RNF-12      | Armando     | No                   | archivado |
 | 9   | `request-consent`          | RF-01 (d), RF-03 (f); RN-25                                                          | Por asignar | Sí                   | archivado |
 | 10  | `secretary-templates`      | Plantillas propias de la secretaría (RF-07)                                          | Por asignar | No                   | pendiente |
 | 11  | `backoffice-ui-refresh`    | Transversal de interfaz: RNF-01, RNF-11 (pantallas compartidas); contribuye a RNF-10 | Josué       | No                   | archivado |
@@ -26,7 +26,8 @@ remiten a ese archivo.
 | 17  | `data-retention`           | RNF-04, RN-27                                                                        | Armando     | No                   | archivado |
 | 18  | `manual-document-data`     | RF-14 (a) a (d); RF-05 (e); RN-11, RN-12, RN-13, RN-24; RNF-14 (solo el mapa tipo-causa) | Armando | No                | archivado |
 | 19  | `docente-maintenance`      | RF-12 (a), (b) de docentes; RNF-01, RNF-06 (a), RNF-12, RNF-13 (b)                   | Armando     | No                   | archivado |
-| 20  | `report-recurrence`        | RF-13 (c), (d); RN-14; RNF-01, RNF-06                                                | Josué       | No                   | archivado |
+| 20  | `backup-restore`           | RNF-08                                                                                                                                                                           | Armando     | No                   | archivado |
+| 21  | `report-recurrence`        | RF-13 (c), (d); RN-14; RNF-01, RNF-06                                                | Josué       | No                   | archivado |
 
 **Notas:**
 
@@ -49,8 +50,11 @@ remiten a ese archivo.
   con hora de reloj de RN-22.
 - RF-12 y RNF-13 (mantenimiento e importación de catálogos) los cubren los
   changes en curso de Josué: `catalog-excel-import` y `catalog-management`.
-- RNF-08, RNF-09 y RNF-10 se verifican en el piloto o en la operación, no en un
-  change. RNF-04 queda cubierto por `data-retention` (fila 17) y se verificó con la
+- RNF-09 y RNF-10 se verifican en el piloto o en la operación, no en un
+  change. RNF-08 (respaldo y restauración) lo cubre `backup-restore` (fila 20),
+  con un respaldo diario de la base y de los documentos y una restauración de
+  prueba medida contra sus dos límites (4 h y 24 h). RNF-04 queda cubierto por
+  `data-retention` (fila 17) y se verificó con la
   corrida de integración del 2026-11-19 sobre una rama desechable de Neon (9 de 9
   pruebas, commit 653d761).
 - Cada change se planifica con el flujo SDD del proyecto, uno por vez, y se
@@ -115,8 +119,9 @@ remiten a ese archivo.
   solo resultados y veredicto, sin valores extraídos ni número de otra
   solicitud; el estudiante no ve nada. Quedaron fuera de esta entrega: RF-05 (e),
   RN-11, RN-12, RN-13 y RN-24 con RF-14 (la carga manual de datos del
-  documento), que entrega `manual-document-data` (fila 18), y NS-12. El umbral de RN-14 es una constante de código hasta
-  `normative-parameters` (RNF-14). La migración `0013_validation_signals`
+  documento), que entrega `manual-document-data` (fila 18), y NS-12. El umbral de RN-14 era una constante de código hasta
+  `normative-parameters` (RNF-14), que ya lo lee de la tabla de parámetros
+  (fila 8, pendiente de archivo). La migración `0013_validation_signals`
   (huella del archivo) se aplicó en la base de producción el 2026-11-02. La
   revisión jurídica de la UAM (tarea 10.8 del change) quedó diferida por
   decisión del propietario hasta un despliegue real con estudiantes reales; no
@@ -183,7 +188,7 @@ remiten a ese archivo.
   período, docente, estudiante y causa y descarga en Excel cuyo total coincide
   con el de la pantalla. Cubre RF-18 (RF-17 en su planificación, antes de la renumeración del 2026-11-09) y RF-13 (a), (b) y (d). RF-13 (c), el
   número de señales de reincidencia de cada estudiante, pasa a
-  `report-recurrence` (#20, RN-14): el ranking de estudiantes cuenta
+  `report-recurrence` (#21, RN-14): el ranking de estudiantes cuenta
   solicitudes y no es la reincidencia de RN-14. La descarga real (tarea 4.12)
   se comprobó el 2026-11-18 sobre `main` b82b359 en una rama de Neon
   desechable. Pendiente: sincronizar RF-18 con la matriz de la tesis.
@@ -229,7 +234,9 @@ remiten a ese archivo.
   change, no verificado: la correspondencia tipo-causa de
   `src/lib/signals/document-type-causes.ts` asigna la constancia médica a
   maternidad y paternidad. RNF-14 en su conjunto sigue «No cumple» hasta que
-  `normative-parameters` (fila 8) cierre la constante de umbrales.
+  `normative-parameters` (fila 8) cierre la constante de umbrales. El change
+  ya está construido; el cumplimiento se declara cuando la prueba de sistema
+  del change lo confirme.
 - `docente-maintenance` (fila 19, archivado el 2026-11-26) da a la
   secretaría el mantenimiento de los docentes que faltaba en RF-12 (a) y (b):
   editar el nombre, el correo y el teléfono, y desactivar y reactivar al
@@ -245,7 +252,7 @@ remiten a ese archivo.
   correo con el que se enviaron y las nuevas leen el nombre y el correo
   vigentes. La prueba contra Postgres y el recorrido RF-12 se hacen en una rama
   desechable de Neon antes de llevar el change a `main`.
-- `report-recurrence` (fila 20, archivado el 2026-11-28) agrega al detalle
+- `report-recurrence` (fila 21, archivado el 2026-11-28) agrega al detalle
   `/reports/requests` y a la descarga en Excel la columna «Reincidencias»,
   justo después del CIF: para cada estudiante, el número de sus solicitudes del
   filtro en las que la señal RN-14 está presente, con su historial completo
