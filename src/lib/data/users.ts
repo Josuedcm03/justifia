@@ -21,7 +21,11 @@ import {
   type NuevoUsuario,
   type Usuario,
 } from "@/db/schema";
-import { accountCreatedEvent, MANUAL_ORIGIN } from "@/lib/audit/events";
+import {
+  accountCreatedEvent,
+  MANUAL_ORIGIN,
+  REGISTRATION_ORIGIN,
+} from "@/lib/audit/events";
 import { classifyIdentifier } from "@/lib/auth/login-identity";
 import { rolesVisiblesPara } from "@/lib/auth/permissions";
 import {
@@ -611,6 +615,39 @@ export async function createStaffUsuario(
         usuarioId: created.id,
         rol: created.rol,
         origin: MANUAL_ORIGIN,
+      }),
+    ]);
+    return created;
+  });
+}
+
+/**
+ * The self-registration of a student (AEA-5, D1): the account and its one
+ * `usuario.creado` row (field names only, origin `registro`) share one short
+ * transaction, the audit insert being the last statement, so a failure on
+ * either side leaves no account. The visitor has no session yet, so the actor
+ * is the account just inserted: its id comes from the returned row, never from
+ * the request, and the function takes no actor. The role is fixed to
+ * `estudiante` here (a `rol` in the input is overwritten), so `registro` cannot
+ * describe a staff account. As in `createStaffUsuario`, the role id is resolved
+ * BEFORE the transaction: `RolDesconocidoError` surfaces without a transaction
+ * and no second pool connection is taken while one is held.
+ */
+export async function registerStudentUsuario(
+  data: Omit<NuevoUsuarioConRol, "rol">,
+): Promise<UsuarioConRol> {
+  const rolId = await getRolIdByCodigo("estudiante");
+  return db.transaction(async (tx) => {
+    const created = await insertUsuario(
+      tx,
+      { ...data, rol: "estudiante" },
+      rolId,
+    );
+    await insertAuditEvents(tx, created.id, [
+      accountCreatedEvent({
+        usuarioId: created.id,
+        rol: "estudiante",
+        origin: REGISTRATION_ORIGIN,
       }),
     ]);
     return created;
