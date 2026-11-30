@@ -55,6 +55,7 @@ function request(id: number, overrides: Record<string, unknown> = {}) {
     fechaInicio: "2026-03-02",
     fechaFin: "2026-03-04",
     presentadaEn: new Date("2026-03-05T15:00:00Z"),
+    recurrences: 2,
     classes: [
       {
         solicitudId: id,
@@ -199,6 +200,9 @@ describe("ReportRequestsPage degraded read (CR-DET-3)", () => {
     expect(screen.getByRole("status")).toHaveTextContent(en.detail.degraded);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.queryByRole("table")).toBeNull();
+    // Screen degrades on a failed read: no rows and no zero standing in for a count.
+    expect(screen.queryAllByRole("cell")).toHaveLength(0);
+    expect(screen.queryByText("0")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByText(en.detail.noResults.title)).toBeNull();
     expect(auditMock).not.toHaveBeenCalled();
@@ -206,7 +210,7 @@ describe("ReportRequestsPage degraded read (CR-DET-3)", () => {
 });
 
 describe("ReportRequestsPage rows (CR-DET-1)", () => {
-  it("lists one row per request with the seven columns, the cause and the state in words", async () => {
+  it("lists one row per request with the eight columns, the cause and the state in words", async () => {
     loadMock.mockResolvedValue(
       view({
         rows: [
@@ -226,6 +230,7 @@ describe("ReportRequestsPage rows (CR-DET-1)", () => {
     ).toEqual([
       en.detail.columns.student,
       en.detail.columns.cif,
+      en.detail.columns.recurrences,
       en.detail.columns.cause,
       en.detail.columns.state,
       en.detail.columns.absence,
@@ -239,18 +244,50 @@ describe("ReportRequestsPage rows (CR-DET-1)", () => {
         .getAllByRole("cell")
         .map((cell) => cell.textContent),
     );
-    expect(first.slice(0, 4)).toEqual([
+    expect(first.slice(0, 5)).toEqual([
       "Student 2",
       "2021-002",
+      "2",
       messages.en.intake.causes.fuerza_mayor,
       messages.en.requests.states.devuelta,
     ]);
-    expect(second.slice(0, 4)).toEqual([
+    expect(second.slice(0, 5)).toEqual([
       "Student 1",
       "2021-001",
+      "2",
       messages.en.intake.causes.medica,
       messages.en.requests.states.pendiente,
     ]);
+  });
+
+  it("Recurrences after CIF: two rows of a student show 2 and a student with no signal shows an explicit 0", async () => {
+    loadMock.mockResolvedValue(
+      view({
+        rows: [
+          request(3, { recurrences: 2 }),
+          request(2, { recurrences: 2 }),
+          request(1, { recurrences: 0 }),
+        ],
+        total: 3,
+      }),
+    );
+
+    await renderPage();
+
+    const body = screen.getAllByRole("row").slice(1);
+    expect(
+      body.map((row) => within(row).getAllByRole("cell")[2].textContent),
+    ).toEqual(["2", "2", "0"]);
+  });
+
+  it("never puts a student identifier in a row: only the count rides along", async () => {
+    loadMock.mockResolvedValue(
+      view({ rows: [request(1, { estudianteId: 987654 })], total: 1 }),
+    );
+
+    await renderPage();
+
+    expect(document.body.innerHTML).not.toContain("987654");
   });
 
   it("writes the absence dates as calendar dates and the submission in the business time zone", async () => {
@@ -271,9 +308,9 @@ describe("ReportRequestsPage rows (CR-DET-1)", () => {
     await renderPage();
 
     const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells[4]).toHaveTextContent("Mar 2, 2026 to Mar 4, 2026");
-    expect(cells[5]).toHaveTextContent("Mar 5, 2026");
-    expect(cells[5]).not.toHaveTextContent("Mar 6, 2026");
+    expect(cells[5]).toHaveTextContent("Mar 2, 2026 to Mar 4, 2026");
+    expect(cells[6]).toHaveTextContent("Mar 5, 2026");
+    expect(cells[6]).not.toHaveTextContent("Mar 6, 2026");
   });
 
   it("puts every class of a request in its one cell with teacher and period", async () => {
@@ -307,7 +344,7 @@ describe("ReportRequestsPage rows (CR-DET-1)", () => {
 
     const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
     expect(
-      within(cells[6])
+      within(cells[7])
         .getAllByRole("listitem")
         .map((line) => line.textContent),
     ).toEqual([

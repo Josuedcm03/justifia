@@ -8,20 +8,22 @@
 A career coordinator sees which students, teachers and classes of their career
 are most affected by justified absences (dashboard), queries the underlying
 requests with filters (detail) and downloads them as a workbook (export). The
-three views share one career scope, one period definition and one filter
-parser, so the same filters give the same rows everywhere.
+detail and the workbook also show each student's recurrence count (RN-14,
+CR-REC-1). The three views share one career scope, one period definition and one
+filter parser, so the same filters give the same rows everywhere.
 
 Traceability (checked against `docs/requirements.md`):
 
-- RF-17 (a-e): dashboard. RF-13 (a, b, d): download, filters, total parity.
+- RF-17 (a-e): dashboard. RF-13 (a, b, c, d): download, filters, recurrence
+  (CR-REC-1), total parity.
+- RN-14: the recurrence signal behind RF-13 (c). The student ranking is not RN-14
+  recurrence: no issuer, no threshold, no signal.
 - RN-16: the request states. RNF-01: server-side authorization, role menus.
 - RNF-06: every view and download is audited, codes and counts only.
-- RF-13 (c) recidivism is OUT of scope (follow-up of `validation-signals`, RN-14).
-  The student ranking is not RN-14 recidivism: no issuer, no threshold, no signal.
 
 Slice tags: **[S1]** scope, rankings, audit, dashboard, nav (with the
 `backoffice-shell` and `audit-log` deltas); **[S2]** detail page; **[S3]**
-workbook route. A later slice adds requirements and never edits an earlier slice.
+workbook route; **[S4]** recurrence count (CR-REC-1). A later slice adds requirements and never edits an earlier slice, except [S4], which modified CR-DET-1, CR-XLS-2 and CR-LIMIT-1 to add the recurrence column.
 
 Vocabulary: the report role is `coordinacion`. A *justified class* is one
 `SolicitudAsignatura` pair. *Counted states* are `aprobada` and `pendiente`.
@@ -188,13 +190,20 @@ MUST NOT be prefetched.
 The teacher MUST be the live `Grupo.DocenteId`, not a snapshot; reassigning a
 group MUST therefore change past rows. The career MUST be the student's current
 career (CR-SCOPE-1). Both MUST be stated in this spec, the design and the
-archive notes. No recidivism figure, column or placeholder MAY appear in any view.
+archive notes. The recurrence column of CR-REC-1 is the only RN-14 figure in the
+report views; no other recidivism figure, column or placeholder MAY appear.
 
 #### Scenario: Reassigned group
 
 - GIVEN a counted pair whose group is reassigned from teacher T1 to T2
 - WHEN the ranking is built
 - THEN the pair counts for T2 and not for T1
+
+#### Scenario: No recidivism on the dashboard
+
+- GIVEN the dashboard `/reports`
+- WHEN it renders
+- THEN it shows no recidivism figure, column or placeholder
 
 ### Requirement: CR-I18N-1 Copy in both locales [S1, S2, S3]
 
@@ -207,13 +216,13 @@ filter labels, workbook headers) MUST exist in `es` and `en` with identical key 
 - WHEN the keys are compared
 - THEN they are identical and every new value is non-empty
 
-### Requirement: CR-DET-1 Detail rows and columns (RF-13 b) [S2]
+### Requirement: CR-DET-1 Detail rows and columns (RF-13 b, c) [S2]
 
 `/reports/requests` MUST list one row per in-scope request in a visible state,
-whatever its state, with: student name, CIF, cause, state, absence dates,
-submission date, and the classes with teacher and period joined in one cell.
-Filtering by period or teacher MUST NOT multiply rows. The cause MUST appear
-here and never on the dashboard.
+whatever its state, with: student name, CIF, recurrences (CR-REC-1, right after
+CIF), cause, state, absence dates, submission date, and the classes with teacher
+and period joined in one cell (8 columns). Filtering by period or teacher MUST
+NOT multiply rows. The cause MUST appear here and never on the dashboard.
 
 #### Scenario: One row per request
 
@@ -226,6 +235,12 @@ here and never on the dashboard.
 - GIVEN a `borrador` and a request of another career
 - WHEN the detail lists
 - THEN neither appears and `rechazada` or `devuelta` requests do appear
+
+#### Scenario: Recurrences after CIF
+
+- GIVEN a student with two rows and count 2
+- WHEN the detail lists them
+- THEN each row shows `2` in the column right after CIF
 
 ### Requirement: CR-DET-2 Filters (RF-13 b) [S2]
 
@@ -283,13 +298,14 @@ respond with the xlsx content type, `Content-Disposition: attachment` and
 - WHEN the route is called
 - THEN only an in-career `coordinacion` gets a workbook, with the three headers above
 
-### Requirement: CR-XLS-2 Workbook content (RF-13 a, b) [S3]
+### Requirement: CR-XLS-2 Workbook content (RF-13 a, b, c) [S3]
 
 The workbook MUST be in the user's locale and hold: a data sheet with one row per
-matching request (all pages) with the CR-DET-1 columns; and a summary with the
-applied filters and the total. Text cells MUST stay text, so a value beginning
-with `=`, `+`, `-` or `@` is never a formula. An empty result MUST still download,
-with the headers and total 0.
+matching request (all pages) with the CR-DET-1 columns, including Recurrences
+right after CIF (8 columns); and a summary with the applied filters and the
+total. Text cells MUST stay text, so a value beginning with `=`, `+`, `-` or `@`
+is never a formula. An empty result MUST still download, with the headers and
+total 0.
 
 #### Scenario: Locale, summary, formula-like text
 
@@ -302,6 +318,12 @@ with the headers and total 0.
 - GIVEN filters matching nothing
 - WHEN the route is called
 - THEN a workbook with headers and total 0 is returned
+
+#### Scenario: Recurrences column
+
+- GIVEN a student with count 2 and two rows
+- WHEN the workbook is read back
+- THEN the Recurrences header follows CIF, both rows hold the number `2`, and the total is the row count
 
 ### Requirement: CR-XLS-3 Total parity (RF-13 d) [S3]
 
@@ -325,6 +347,61 @@ returned. A denied or failed download MUST write no row. Repeated downloads writ
 - GIVEN a successful download, and separately one whose audit insert fails
 - WHEN the route runs
 - THEN the first writes one row and returns bytes; the second returns none
+
+### Requirement: CR-REC-1 Per-student recurrence count (RF-13 c, RN-14) [S4]
+
+Each report row MUST carry an integer recurrence count for its student: the
+number of that student's requests inside the report filter on which the RN-14
+issuer-recurrence signal is present. The count is per request, not per issuer
+group. RN-14 for a request MUST use the student's full issuer history, even when
+that history lies outside the filter; the filter only selects which requests are
+counted. The count MUST cover the whole filter, never only the visible page, and
+the screen and the workbook MUST show the same value per student. A student
+with no signal MUST show `0`. The count is repeated on each of the student's
+rows, never summed; the total stays the number of requests. Only the integer
+MAY leave the server layer (no student identifier in any row payload).
+
+#### Scenario: Four requests, threshold 3
+
+- GIVEN a student with 4 in-filter requests from the same issuer and threshold 3
+- WHEN the report is built
+- THEN the count is 2 (the 3rd and the 4th) on each of that student's rows
+
+#### Scenario: Full history outside the filter
+
+- GIVEN 2 earlier same-issuer requests outside the filter and 1 inside it
+- WHEN the filter selects only the later one
+- THEN RN-14 is present on it and the count is 1
+
+#### Scenario: Whole-filter count on any page
+
+- GIVEN a student whose rows fall on pages 1 and 2, and the workbook for the same filter
+- WHEN page 2 and the workbook are produced
+- THEN both show the same count as page 1
+
+#### Scenario: Explicit zero
+
+- GIVEN a student with no request where RN-14 is present
+- WHEN the report is built
+- THEN the column shows `0`, not blank
+
+#### Scenario: No leak across careers
+
+- GIVEN a student of career B with same-issuer requests and a coordinator of career A
+- WHEN any report view or the workbook is built
+- THEN no row, count or identifier of that student appears, and no other career contributes to any count
+
+#### Scenario: Export fails on a failed read
+
+- GIVEN the recurrence read fails
+- WHEN the workbook is requested
+- THEN the route fails, returns no workbook bytes and writes no download audit row
+
+#### Scenario: Screen degrades on a failed read
+
+- GIVEN the recurrence read fails
+- WHEN `/reports/requests` renders
+- THEN the shared degraded alert is shown, with no rows, zeros or error boundary
 
 ## Assumptions (spec level)
 

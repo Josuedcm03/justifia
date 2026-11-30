@@ -112,6 +112,7 @@ describe("reports messages (dashboard)", () => {
         ...[
           "student",
           "cif",
+          "recurrences",
           "cause",
           "state",
           "absence",
@@ -124,6 +125,18 @@ describe("reports messages (dashboard)", () => {
       ]) {
         expect(keys, key).toContain(key);
       }
+    },
+  );
+
+  it.each([
+    ["es", "Reincidencias"],
+    ["en", "Recurrences"],
+  ] as const)(
+    "%s names the recurrences column (CR-REC-1, RF-13 c)",
+    (locale, expected) => {
+      const messages = locale === "es" ? es : en;
+
+      expect(messages.reports.detail.columns.recurrences).toBe(expected);
     },
   );
 

@@ -16,6 +16,7 @@ const LABELS_EN: WorkbookInput["labels"] = {
   columns: {
     student: "Student",
     cif: "CIF",
+    recurrences: "Recurrences",
     cause: "Cause",
     state: "State",
     absence: "Absence dates",
@@ -36,6 +37,7 @@ const LABELS_ES: WorkbookInput["labels"] = {
   columns: {
     student: "Estudiante",
     cif: "CIF",
+    recurrences: "Reincidencias",
     cause: "Causa",
     state: "Estado",
     absence: "Fechas de ausencia",
@@ -62,6 +64,7 @@ function row(overrides: Partial<WorkbookRow> = {}): WorkbookRow {
   return {
     student: "Ana Mora",
     cif: "2021-001",
+    recurrences: 2,
     cause: "Medical",
     state: "Approved",
     absence: "2026-03-02 to 2026-03-04",
@@ -106,6 +109,7 @@ describe("buildWorkbook: data sheet (CR-XLS-2, RF-13 a)", () => {
     expect(valuesOf(en.worksheets[0], 1)).toEqual([
       "Student",
       "CIF",
+      "Recurrences",
       "Cause",
       "State",
       "Absence dates",
@@ -115,6 +119,7 @@ describe("buildWorkbook: data sheet (CR-XLS-2, RF-13 a)", () => {
     expect(valuesOf(es.worksheets[0], 1)).toEqual([
       "Estudiante",
       "CIF",
+      "Reincidencias",
       "Causa",
       "Estado",
       "Fechas de ausencia",
@@ -139,6 +144,7 @@ describe("buildWorkbook: data sheet (CR-XLS-2, RF-13 a)", () => {
     expect(valuesOf(sheet, 2)).toEqual([
       "Ana Mora",
       "2021-001",
+      2,
       "Medical",
       "Approved",
       "2026-03-02 to 2026-03-04",
@@ -150,8 +156,8 @@ describe("buildWorkbook: data sheet (CR-XLS-2, RF-13 a)", () => {
       "Luis Pena",
       "Eva Soto",
     ]);
-    expect(sheet.getRow(3).getCell(4).value).toBe("Rejected");
-    expect(sheet.getRow(4).getCell(3).value).toBe("Force majeure");
+    expect(sheet.getRow(3).getCell(5).value).toBe("Rejected");
+    expect(sheet.getRow(4).getCell(4).value).toBe("Force majeure");
   });
 
   it("puts every class of a request in ONE cell, one line each", async () => {
@@ -171,14 +177,14 @@ describe("buildWorkbook: data sheet (CR-XLS-2, RF-13 a)", () => {
     const sheet = workbook.worksheets[0];
 
     expect(sheet.rowCount).toBe(2);
-    expect(sheet.getRow(2).getCell(7).value).toBe(
+    expect(sheet.getRow(2).getCell(8).value).toBe(
       [
         "Calculo I · Marta Ruiz · 2026-S1",
         "Fisica · Luis Pena · 2026-S1",
         "Quimica · Luis Pena · 2026-S2",
       ].join("\n"),
     );
-    expect(sheet.getRow(2).getCell(7).alignment?.wrapText).toBe(true);
+    expect(sheet.getRow(2).getCell(8).alignment?.wrapText).toBe(true);
   });
 
   it("leaves the classes cell empty for a request with none", async () => {
@@ -188,7 +194,53 @@ describe("buildWorkbook: data sheet (CR-XLS-2, RF-13 a)", () => {
       rows: [row({ classes: [] })],
     });
 
-    expect(workbook.worksheets[0].getRow(2).getCell(7).value).toBe("");
+    expect(workbook.worksheets[0].getRow(2).getCell(8).value).toBe("");
+  });
+});
+
+describe("buildWorkbook: recurrences column (CR-REC-1, scenario Recurrences column)", () => {
+  it("puts the header right after CIF and the count as a NUMBER cell on every row", async () => {
+    const workbook = await read({
+      labels: LABELS_EN,
+      filters: FILTERS,
+      rows: [row(), row({ student: "Ana Mora", recurrences: 2 })],
+    });
+    const sheet = workbook.worksheets[0];
+
+    expect(sheet.getRow(1).getCell(2).value).toBe("CIF");
+    expect(sheet.getRow(1).getCell(3).value).toBe("Recurrences");
+    for (const at of [2, 3]) {
+      const cell = sheet.getRow(at).getCell(3);
+      expect(cell.type).toBe(ExcelJS.ValueType.Number);
+      expect(cell.value).toBe(2);
+    }
+    // The total stays the number of requests, never the sum of the counts.
+    expect(workbook.worksheets[1].getRow(5).getCell(2).value).toBe(2);
+  });
+
+  it("writes an explicit 0, not an empty cell", async () => {
+    const workbook = await read({
+      labels: LABELS_EN,
+      filters: FILTERS,
+      rows: [row({ recurrences: 0 })],
+    });
+    const cell = workbook.worksheets[0].getRow(2).getCell(3);
+
+    expect(cell.type).toBe(ExcelJS.ValueType.Number);
+    expect(cell.value).toBe(0);
+  });
+
+  it("keeps the column widths in step with the 8 columns", async () => {
+    const workbook = await read({
+      labels: LABELS_EN,
+      filters: FILTERS,
+      rows: [],
+    });
+    const sheet = workbook.worksheets[0];
+
+    expect(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((at) => sheet.getColumn(at).width),
+    ).toEqual([28, 14, 14, 24, 22, 28, 14, 56]);
   });
 });
 
@@ -258,7 +310,7 @@ describe("buildWorkbook: empty result (CR-XLS-2, scenario Empty download)", () =
 
     expect(workbook.worksheets).toHaveLength(2);
     expect(workbook.worksheets[0].rowCount).toBe(1);
-    expect(valuesOf(workbook.worksheets[0], 1)).toHaveLength(7);
+    expect(valuesOf(workbook.worksheets[0], 1)).toHaveLength(8);
     expect(workbook.worksheets[1].getRow(5).getCell(1).value).toBe(
       "Total requests",
     );
@@ -300,23 +352,28 @@ describe("buildWorkbook: text stays text (CR-XLS-2, scenario formula-like text)"
         }),
       ],
     });
-    const cells = [1, 2, 3, 4, 5, 6, 7].map((at) =>
+    const cells = [1, 2, 3, 4, 5, 6, 7, 8].map((at) =>
       workbook.worksheets[0].getRow(2).getCell(at),
     );
 
-    expect(cells.map((cell) => cell.type)).toEqual(
-      Array(7).fill(ExcelJS.ValueType.String),
-    );
+    // Every text column stays a string; the count is the one number cell.
+    expect(cells.map((cell) => cell.type)).toEqual([
+      ExcelJS.ValueType.String,
+      ExcelJS.ValueType.String,
+      ExcelJS.ValueType.Number,
+      ...Array(5).fill(ExcelJS.ValueType.String),
+    ]);
     expect(cells.map((cell) => cell.value)).toEqual([
       "Ana Mora",
       "=2+2",
+      2,
       "+3",
       "-4",
       "@5",
       "=6",
       "=7\n+8",
     ]);
-    expect(cells.map((cell) => cell.formula)).toEqual(Array(7).fill(undefined));
+    expect(cells.map((cell) => cell.formula)).toEqual(Array(8).fill(undefined));
   });
 
   it("keeps a typed search term that looks like a formula as text in the summary", async () => {

@@ -73,13 +73,20 @@ function walk(dir: string): string[] {
   });
 }
 
+// Data modules that READ the signal evaluator to show a figure and write
+// nothing, so they are not write paths. Each is pinned below to hold no write
+// call. The report recurrence count (report-recurrence, CR-REC-1, RN-14) is one:
+// it only counts and displays; nothing it reads can change a request (RN-15).
+const READ_ONLY_SIGNAL_READERS = ["src/lib/data/report-recurrence.ts"];
+
 const ACTION_FILE = /(^|\/)(actions|[\w-]+-actions)\.ts$/;
 const writePaths = [
   ...walk("src").filter((path) => ACTION_FILE.test(path)),
   ...walk("src/lib/data").filter(
     (path) =>
       posix.dirname(path) === "src/lib/data" &&
-      path !== "src/lib/data/signals.ts",
+      path !== "src/lib/data/signals.ts" &&
+      !READ_ONLY_SIGNAL_READERS.includes(path),
   ),
 ];
 
@@ -161,6 +168,20 @@ describe("write paths do not read the signals (No write path reads the signals)"
 
   it("imports nothing from the signals modules in any of them", () => {
     expect(importersOfSignals(writePaths.map(read))).toEqual([]);
+  });
+
+  it("exempts only read-only readers: each one writes nothing and is no server action", () => {
+    expect(
+      READ_ONLY_SIGNAL_READERS.every((path) => !ACTION_FILE.test(path)),
+    ).toBe(true);
+    for (const path of READ_ONLY_SIGNAL_READERS) {
+      const text = read(path).text;
+
+      expect(text.length, path).toBeGreaterThan(0);
+      expect(text, path).not.toMatch(
+        /\.(insert|update|delete)\(|\btransaction\(|"use server"/,
+      );
+    }
   });
 
   it("makes the throwing stubs real: loading either signal module fails", async () => {

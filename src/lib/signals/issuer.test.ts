@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { DocumentMarks } from "@/lib/document-data/types";
 import type { ExtractionRowView } from "@/lib/extraction/display";
 
-import { evaluateRecurrence, issuerKey, normalizeIssuer } from "./issuer";
+import {
+  evaluateRecurrence,
+  issuerKey,
+  normalizeIssuer,
+  type RecurrenceInput,
+} from "./issuer";
 import { DEFAULT_SIGNAL_PARAMS } from "./params";
 import type { IssuerHistoryRow, SignalDocument } from "./types";
 
@@ -103,6 +108,23 @@ function evaluate(
     { ...DEFAULT_SIGNAL_PARAMS, issuerRecurrenceThreshold: threshold },
   );
 }
+
+describe("evaluateRecurrence input shape", () => {
+  it("reads the extraction only: a document needs no id and no marks", () => {
+    // Type-level case (report-recurrence): the batch counter has no document
+    // ids or marks to hand over, and RN-14 never reads them.
+    const input: RecurrenceInput = {
+      solicitudId: 40,
+      documents: [{ extraction: row("Clinica Central") }],
+      periods: PERIOD,
+      history: history([10, "Clinica Central"], [20, "Clinica Central"]),
+    };
+
+    expect(evaluateRecurrence(input, DEFAULT_SIGNAL_PARAMS).outcome).toBe(
+      "present",
+    );
+  });
+});
 
 describe("evaluateRecurrence Nth request", () => {
   it.each([

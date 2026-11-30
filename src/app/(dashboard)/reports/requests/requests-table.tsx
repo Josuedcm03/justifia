@@ -21,6 +21,8 @@ export type RequestsTableRow = {
   id: number;
   student: string;
   cif: string;
+  /** RN-14 recurrence count of the student (CR-REC-1); 0 is shown as 0. */
+  recurrences: number;
   cause: string;
   state: string;
   absence: string;
@@ -32,6 +34,7 @@ export type RequestsTableRow = {
 export type RequestsTableColumns = {
   student: string;
   cif: string;
+  recurrences: string;
   cause: string;
   state: string;
   absence: string;
@@ -42,7 +45,7 @@ export type RequestsTableColumns = {
 /**
  * The request detail table (CR-DET-1): one row per request, the classes of a
  * request together in one cell. Hook-free, so the server page renders it as is.
- * Seven columns only fit a desktop content area when compact, so headers and
+ * Eight columns only fit a desktop content area when compact, so headers and
  * cells wrap and use tighter padding; on a narrow screen the table still scrolls
  * inside its own container and never widens the page. Zero rows are never
  * rendered here: the page shows the no-results state instead.
@@ -64,6 +67,7 @@ export function RequestsTable({
         <TableRow>
           <TableHead>{columns.student}</TableHead>
           <TableHead>{columns.cif}</TableHead>
+          <TableHead>{columns.recurrences}</TableHead>
           <TableHead>{columns.cause}</TableHead>
           <TableHead>{columns.state}</TableHead>
           <TableHead>{columns.absence}</TableHead>
@@ -78,6 +82,7 @@ export function RequestsTable({
             <TableCell className="text-muted-foreground tabular-nums">
               {row.cif}
             </TableCell>
+            <TableCell className="tabular-nums">{row.recurrences}</TableCell>
             <TableCell>{row.cause}</TableCell>
             <TableCell>{row.state}</TableCell>
             <TableCell className="tabular-nums">{row.absence}</TableCell>
