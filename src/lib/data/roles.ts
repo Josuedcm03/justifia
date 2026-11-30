@@ -19,8 +19,8 @@ export class RolDesconocidoError extends Error {
 }
 
 /**
- * Resolves a role CODE to its catalog id. Used by `createUsuario` so every
- * caller keeps working with the code (design.md decision 4).
+ * Resolves a role CODE to its catalog id. Used by the account writers so
+ * every caller keeps working with the code (design.md decision 4).
  */
 export async function getRolIdByCodigo(codigo: RolUsuario): Promise<number> {
   const [row] = await db

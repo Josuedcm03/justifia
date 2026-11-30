@@ -822,7 +822,8 @@
         "duplicate": "The CIF or email is already registered.",
         "emailTooLong": "The email cannot exceed 60 characters.",
         "passwordMismatch": "Passwords do not match",
-        "closed": "Student registration is not open at this time."
+        "closed": "Student registration is not open at this time.",
+        "generic": "We could not complete your registration. Please try again in a few minutes."
       },
       "sections": {
         "identity": "Your details",

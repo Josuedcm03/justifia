@@ -49,6 +49,7 @@ import {
   MANUAL_ORIGIN,
   parameterChangedEvent,
   parameterWriteEvents,
+  REGISTRATION_ORIGIN,
   remisionBloqueadaEvent,
   remisionCreadaEvent,
   remisionEnviadaEvent,
@@ -182,6 +183,91 @@ describe("accountCreatedEvent", () => {
       origen: "manual",
     });
     expect("importacionSha256" in event.datos).toBe(false);
+  });
+
+  it("a self-registration carries the student role and the registro origin, field names only (AEA-7)", () => {
+    const event = accountCreatedEvent({
+      usuarioId: 44,
+      rol: "estudiante",
+      origin: REGISTRATION_ORIGIN,
+    });
+    expect(event.accion).toBe("usuario.creado");
+    expect(event.entidadTipo).toBe("Usuario");
+    expect(event.entidadId).toBe(44);
+    expect(event.datos).toEqual({
+      campos: [...AUDITABLE_USER_FIELDS],
+      rol: "estudiante",
+      origen: "registro",
+    });
+    expect(Object.keys(event.datos).toSorted()).toEqual([
+      "campos",
+      "origen",
+      "rol",
+    ]);
+    expect("importacionSha256" in event.datos).toBe(false);
+  });
+
+  it("REGISTRATION_ORIGIN is the bare registro discriminator", () => {
+    expect(REGISTRATION_ORIGIN).toEqual({ origen: "registro" });
+  });
+
+  it("the manual and import payloads are unchanged key for key", () => {
+    const manual = accountCreatedEvent({
+      usuarioId: 45,
+      rol: "docente",
+      origin: MANUAL_ORIGIN,
+    });
+    const imported = accountCreatedEvent({
+      usuarioId: 46,
+      rol: "docente",
+      origin: { origen: "importacion", importacionSha256: "f".repeat(64) },
+    });
+    expect(Object.keys(manual.datos).toSorted()).toEqual([
+      "campos",
+      "origen",
+      "rol",
+    ]);
+    expect(manual.datos).toMatchObject({ origen: "manual" });
+    expect(Object.keys(imported.datos).toSorted()).toEqual([
+      "campos",
+      "importacionSha256",
+      "origen",
+      "rol",
+    ]);
+    expect(imported.datos).toMatchObject({ origen: "importacion" });
+  });
+});
+
+describe("`registro` is closed to every other action (audit-log)", () => {
+  it("accountUpdatedEvent cannot be asked to carry registro", () => {
+    const event = accountUpdatedEvent({
+      usuarioId: 1,
+      rol: "docente",
+      campos: ["correo"],
+      // @ts-expect-error - registro is admitted by usuario.creado only.
+      origin: { origen: "registro" },
+    });
+    expect(event.accion).toBe("usuario.actualizado");
+  });
+
+  it("accountActiveChangedEvent cannot be asked to carry registro", () => {
+    const event = accountActiveChangedEvent({
+      usuarioId: 1,
+      rol: "docente",
+      activo: false,
+      // @ts-expect-error - registro is admitted by usuario.creado only.
+      origin: { origen: "registro" },
+    });
+    expect(event.accion).toBe("usuario.desactivado");
+  });
+
+  it("a catalog builder cannot be asked to carry registro", () => {
+    const event = asignaturaCreatedEvent({
+      asignaturaId: 1,
+      // @ts-expect-error - registro is admitted by usuario.creado only.
+      origin: { origen: "registro" },
+    });
+    expect(event.accion).toBe("asignatura.creada");
   });
 });
 

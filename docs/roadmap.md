@@ -28,6 +28,7 @@ remiten a ese archivo.
 | 19  | `docente-maintenance`      | RF-12 (a), (b) de docentes; RNF-01, RNF-06 (a), RNF-12, RNF-13 (b)                   | Armando     | No                   | archivado |
 | 20  | `backup-restore`           | RNF-08                                                                                                                                                                           | Armando     | No                   | archivado |
 | 21  | `report-recurrence`        | RF-13 (c), (d); RN-14; RNF-01, RNF-06                                                | Josué       | No                   | archivado |
+| 22  | `register-audit`           | RNF-06 (a)                                                                           | Josué       | No                   | en curso  |
 
 **Notas:**
 

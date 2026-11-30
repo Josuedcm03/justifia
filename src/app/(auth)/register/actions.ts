@@ -8,11 +8,33 @@ import { setSessionCookie } from "@/lib/auth/cookies";
 import { hashPassword } from "@/lib/auth/password";
 import { signSession } from "@/lib/auth/session";
 import { listCarreras } from "@/lib/data/carreras";
-import { createUsuario, getUsuarioByCorreo } from "@/lib/data/users";
+import { sqlStateOf } from "@/lib/data/catalog-write";
+import { RolDesconocidoError } from "@/lib/data/roles";
+import { getUsuarioByCorreo, registerStudentUsuario } from "@/lib/data/users";
 import { deriveLogin } from "@/lib/import/normalize";
 import { registroEstudianteSchema } from "@/lib/validations/users";
 
 export type RegisterState = { error: string | null };
+
+/** SQLSTATE `unique_violation`: the email, the Login or the CIF is taken. */
+const UNIQUE_VIOLATION = "23505";
+
+/**
+ * One sanitised line for a failure of the registration that is not a unique
+ * violation, which includes a failed audit insert: error name and SQLSTATE
+ * only. No form value, message, query or parameter ever reaches the line, and
+ * there is no actor to name (AEA-6).
+ */
+function logRegisterFailure(error: unknown): void {
+  const errorCode = sqlStateOf(error);
+  console.error(
+    JSON.stringify({
+      event: "usuario.register.failed",
+      errorName: error instanceof Error ? error.name : typeof error,
+      ...(errorCode === undefined ? {} : { errorCode }),
+    }),
+  );
+}
 
 export async function registerAction(
   _prev: RegisterState,
@@ -67,10 +89,11 @@ export async function registerAction(
 
   let userId: number;
   try {
-    const nuevo = await createUsuario({
+    // The writer fixes the role and takes the audit actor from the inserted
+    // row: nothing of the request decides either (AEA-5).
+    const nuevo = await registerStudentUsuario({
       login: derived.login,
       hashClave,
-      rol: "estudiante",
       nombreCompleto: parsed.data.nombreCompleto,
       correo: parsed.data.correo,
       telefono: parsed.data.telefono ?? null,
@@ -78,8 +101,18 @@ export async function registerAction(
       carreraId: parsed.data.carreraId,
     });
     userId = nuevo.id;
-  } catch {
-    return { error: t("errors.duplicate") };
+  } catch (err) {
+    // A missing role is a configuration fault, not a user error: it surfaces
+    // as an unexpected server error. Only a unique violation is a duplicate;
+    // anything else (a failed audit insert included) is logged and shown as
+    // the generic error. The redirect below stays outside the try, so its
+    // NEXT_REDIRECT is never caught here.
+    if (err instanceof RolDesconocidoError) throw err;
+    if (sqlStateOf(err) === UNIQUE_VIOLATION) {
+      return { error: t("errors.duplicate") };
+    }
+    logRegisterFailure(err);
+    return { error: t("errors.generic") };
   }
 
   const token = await signSession({

@@ -21,7 +21,11 @@ import {
   type NuevoUsuario,
   type Usuario,
 } from "@/db/schema";
-import { accountCreatedEvent, MANUAL_ORIGIN } from "@/lib/audit/events";
+import {
+  accountCreatedEvent,
+  MANUAL_ORIGIN,
+  REGISTRATION_ORIGIN,
+} from "@/lib/audit/events";
 import { classifyIdentifier } from "@/lib/auth/login-identity";
 import { rolesVisiblesPara } from "@/lib/auth/permissions";
 import {
@@ -63,8 +67,9 @@ export type UsuarioConRol = Omit<Usuario, "rolId" | "canceladoEn"> & {
 };
 
 /**
- * Write DTO: callers pass the CODE; `createUsuario` resolves it to the
- * catalog id internally (design.md decision 4).
+ * Write DTO: callers pass the CODE; `registerStudentUsuario` and
+ * `createStaffUsuario` resolve it to the catalog id internally (design.md
+ * decision 4).
  */
 export type NuevoUsuarioConRol = Omit<NuevoUsuario, "rolId"> & {
   rol: RolUsuario;
@@ -544,7 +549,8 @@ export async function updateClaveAndClearFlag(
 
 /**
  * What `db` and a transaction handle share for the one account insert, so
- * `createUsuario` and `createStaffUsuario` write the row the same way.
+ * `registerStudentUsuario` and `createStaffUsuario` write the row the same
+ * way.
  */
 type InsertExecutor = Pick<typeof db, "insert">;
 
@@ -577,24 +583,13 @@ async function insertUsuario(
 }
 
 /**
- * Self-registration only (A8): a student account is not audited, and no
- * authenticated actor exists at that insert. Staff accounts are created
- * through `createStaffUsuario`.
- */
-export async function createUsuario(
-  data: NuevoUsuarioConRol,
-): Promise<UsuarioConRol> {
-  const rolId = await getRolIdByCodigo(data.rol);
-  return insertUsuario(db, data, rolId);
-}
-
-/**
  * The account creation of the staff form (SAC-AUD-1, D5): the account and its
  * one `usuario.creado` row (field names only, origin manual) share one short
  * transaction, the audit insert being the last statement, so a failure on
  * either side leaves no account. The role id is resolved BEFORE the
- * transaction: `RolDesconocidoError` surfaces as it does for `createUsuario`
- * and no second pool connection is taken while one is held. The catalog lock is
+ * transaction: `RolDesconocidoError` surfaces as it does for
+ * `registerStudentUsuario` and no second pool connection is taken while one is
+ * held. The catalog lock is
  * not taken (A9): a new account is active and has no grupo, and the unique
  * email closes concurrent creations. `actorId` is the session user, never a
  * value of the request.
@@ -611,6 +606,39 @@ export async function createStaffUsuario(
         usuarioId: created.id,
         rol: created.rol,
         origin: MANUAL_ORIGIN,
+      }),
+    ]);
+    return created;
+  });
+}
+
+/**
+ * The self-registration of a student (AEA-5, D1): the account and its one
+ * `usuario.creado` row (field names only, origin `registro`) share one short
+ * transaction, the audit insert being the last statement, so a failure on
+ * either side leaves no account. The visitor has no session yet, so the actor
+ * is the account just inserted: its id comes from the returned row, never from
+ * the request, and the function takes no actor. The role is fixed to
+ * `estudiante` here (a `rol` in the input is overwritten), so `registro` cannot
+ * describe a staff account. As in `createStaffUsuario`, the role id is resolved
+ * BEFORE the transaction: `RolDesconocidoError` surfaces without a transaction
+ * and no second pool connection is taken while one is held.
+ */
+export async function registerStudentUsuario(
+  data: Omit<NuevoUsuarioConRol, "rol">,
+): Promise<UsuarioConRol> {
+  const rolId = await getRolIdByCodigo("estudiante");
+  return db.transaction(async (tx) => {
+    const created = await insertUsuario(
+      tx,
+      { ...data, rol: "estudiante" },
+      rolId,
+    );
+    await insertAuditEvents(tx, created.id, [
+      accountCreatedEvent({
+        usuarioId: created.id,
+        rol: "estudiante",
+        origin: REGISTRATION_ORIGIN,
       }),
     ]);
     return created;

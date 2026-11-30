@@ -50,6 +50,7 @@ import {
   AUDITABLE_USER_FIELDS,
 } from "./types";
 import type {
+  AccountCreationOrigin,
   AuditableAsignaturaField,
   AuditableGrupoField,
   AuditableUserField,
@@ -86,7 +87,7 @@ export function importAppliedEvent(summary: ImportSummary): AuditEvent {
 export function accountCreatedEvent(args: {
   usuarioId: number;
   rol: RolUsuario;
-  origin: AuditOrigin;
+  origin: AccountCreationOrigin;
 }): AuditEvent {
   return {
     accion: "usuario.creado",
@@ -748,6 +749,13 @@ export function buildAuditEvents(
 /** The origin of every write made through the catalog screens. It has no
  *  digest field: a manual write cannot be half-filled (AL-PAY). */
 export const MANUAL_ORIGIN: AuditOrigin = { origen: "manual" };
+
+/** The origin of the `usuario.creado` row of a self-registration at
+ *  `/register` (AEA-5). Typed as `AccountCreationOrigin`, which only
+ *  `accountCreatedEvent` accepts: no other builder can carry it (D3). */
+export const REGISTRATION_ORIGIN: AccountCreationOrigin = {
+  origen: "registro",
+};
 
 /** A created record reports the closed field-name list itself, never a value
  *  (the chosen reading of "field names only" for `*.creada` / `*.creado`). */
