@@ -28,7 +28,7 @@ remiten a ese archivo.
 | 19  | `docente-maintenance`      | RF-12 (a), (b) de docentes; RNF-01, RNF-06 (a), RNF-12, RNF-13 (b)                   | Armando     | No                   | archivado |
 | 20  | `backup-restore`           | RNF-08                                                                                                                                                                           | Armando     | No                   | archivado |
 | 21  | `report-recurrence`        | RF-13 (c), (d); RN-14; RNF-01, RNF-06                                                | Josué       | No                   | archivado |
-| 22  | `register-audit`           | RNF-06 (a)                                                                           | Josué       | No                   | en curso  |
+| 22  | `register-audit`           | RNF-06 (a)                                                                           | Josué       | No                   | archivado |
 
 **Notas:**
 
@@ -264,3 +264,13 @@ remiten a ese archivo.
   desechable de Neon: las tres consultas tardan menos de 0,2 ms, pero con solo
   4 solicitudes, de modo que no prueba la escala; eso queda para la prueba de
   carga de RNF-09.
+- `register-audit` (fila 22, archivado el 2026-11-29) hace que el alta de
+  estudiantes en `/register` escriba una fila `usuario.creado` con origen
+  `registro`, en la misma transacción que la cuenta y con el propio estudiante
+  como actor (RNF-06 a; AEA-5 a AEA-7 y «Audit record content» de `audit-log`).
+  Si la auditoría falla, no queda cuenta ni sesión y se muestra un error
+  genérico, no «duplicado». Las cuentas creadas en `/register` antes del cambio
+  no reciben fila (sin relleno, decisión Q3). No hay migración ni variable de
+  entorno nueva; `/register` sigue cerrado mientras `REGISTRATION_OPEN` no esté
+  abierto. La prueba contra Postgres (17 de 17) se hizo en una rama desechable
+  de Neon, que después se eliminó.

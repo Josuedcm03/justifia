@@ -54,13 +54,21 @@ well behaved.
 Every audit record MUST carry: the actor, a timestamp assigned at write time, an
 action identifier, the entity type and entity id it concerns, and a structured
 summary payload. The actor MUST be the authenticated user who performed the
-action, derived from the server-side session, never from client input. The only
-exception is the scheduled retention run, which has no human session: its
-`usuario.cancelado` records MUST carry the system actor, a persisted account that
-cannot authenticate (inactive, unusable credential). No other writer MAY use the
-system actor. Records that describe a whole operation rather than one entity MUST
-identify that operation as their entity type.
-(Previously: the actor was always the authenticated user; no system actor existed.)
+action, derived from the server-side session, never from client input. There are
+exactly two exceptions, because in both there is no authenticated session user.
+The first is the scheduled retention run: its `usuario.cancelado` records MUST
+carry the system actor, a persisted account that cannot authenticate (inactive,
+unusable credential), and no other writer MAY use the system actor. The second is
+the self-registration of a student at `/register`: the visitor has no session
+yet, so the account being created is its own actor, and the `usuario.creado`
+record MUST carry as actor the id of the account row inserted in that same
+transaction. That id MUST be derived on the server from the inserted row, never
+from any value of the request, and no other action and no other writer MAY use
+this exception. The origin discriminator `origen` of `usuario.creado` MUST admit
+the value `registro` besides `manual` and `importacion`; no other action MAY carry
+`origen` `registro`, and `usuario.creado` MUST carry it only when it is written by
+the self-registration. Records that describe a whole operation rather than one
+entity MUST identify that operation as their entity type.
 
 #### Scenario: Record carries all fields
 
@@ -92,6 +100,55 @@ identify that operation as their entity type.
 - GIVEN the system actor account
 - WHEN a login with any password is attempted, or any non-retention writer builds an event
 - THEN the login fails and no non-retention row has the system actor
+
+#### Scenario: A self-registered account is its own actor [PG]
+
+- GIVEN a student who registers successfully at `/register` and has no session
+- WHEN the `usuario.creado` row of that registration is read
+- THEN the actor equals the entity id, and both are the id of the account created
+  by that registration
+- AND the entity type is `Usuario`, the origin is `registro` and the timestamp was
+  assigned at write time
+
+#### Scenario: A posted actor is ignored at registration [PG]
+
+- GIVEN a hand-crafted registration request that also posts an actor, a user id or
+  a session claiming another account, such as `actorId=1`
+- WHEN the registration succeeds
+- THEN the row's actor is still the id of the account just created
+- AND no value of the request reaches the actor of the row
+
+#### Scenario: The exception covers only `usuario.creado` of the registration
+
+- GIVEN the staff form creating a docente, a manual edit of a docente and a catalog
+  write, each performed by a session user
+- WHEN their audit rows are read
+- THEN each row's actor is the authenticated session user, never the entity
+  affected, and none carries `origen` `registro`
+
+#### Scenario: `registro` is closed to every other action
+
+- GIVEN the builders of every audit action other than the registration's
+  `usuario.creado` (catalog events, `usuario.actualizado`, `usuario.desactivado`,
+  `usuario.reactivado`, import events)
+- WHEN one of them is asked to carry the origin `registro`
+- THEN it cannot be built with it, and an event that exists keeps the origin it had
+  before this change
+
+#### Scenario: Existing `usuario.creado` rows keep their origin
+
+- GIVEN an account created at `/users/new` and an account created by the catalog
+  import
+- WHEN their `usuario.creado` rows are read
+- THEN the origins are `manual` and `importacion`, identical in shape to those
+  written before this change
+
+#### Scenario: Students registered before this change have no row (no backfill)
+
+- GIVEN a student account that was created at `/register` before this change
+- WHEN the audit log is read after the change is applied
+- THEN no `usuario.creado` row exists for that account, and the change has written
+  none for it
 
 ### Requirement: No secrets in audit payloads
 

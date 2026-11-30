@@ -393,8 +393,8 @@ A refused creation MUST write no row. Nothing else about the form changes: check
 (a) before parsing, check (b), the input schema and its messages, the Login
 derivation, the email uniqueness check, the career check, the facultad rule, the
 password hashing, `DebeCambiarClave`, the redirect to `/users` on success, and every
-outcome listed in the Purpose table. Student self-registration is not changed and
-writes no row.
+outcome listed in the Purpose table. Student self-registration is not created by
+this form; its own audit row is specified in `auth-entry-access` (AEA-5).
 
 #### Scenario: One row per created role (table-driven) [PG]
 
@@ -447,12 +447,6 @@ writes no row.
 - WHEN its audit payload is serialized
 - THEN it holds none of them, nor the derived `Login` nor a hash
 
-#### Scenario: Student self-registration is unchanged
-
-- GIVEN a student registering at `/register`
-- WHEN the registration succeeds
-- THEN no `usuario.creado` row is written by this change and the registration
-  behaves as before
 ## Assumptions and open questions
 
 - Decision (user): a request refused by check (b) is redirected to the
@@ -472,8 +466,8 @@ writes no row.
   admins come from the seed.
 - Assumption: a `secretaria` created by a `coordinacion` is NOT scoped to the
   coordinator's career.
-- Assumption: self-registration (creates `estudiante`) is unchanged and out of
-  this capability.
+- Assumption: self-registration (creates `estudiante`) is out of this capability;
+  its audit row is specified in `auth-entry-access` (AEA-5 to AEA-7) (`register-audit`).
 - Assumption: accounts created earlier are untouched.
 - Assumption: the "Settings" and "Dashboard" sidebar items are unaffected.
-- Decision (`docente-maintenance` D5): the form's audit row is written inside the same transaction as the insert, with `origen` `manual`, and the audit insert failing creates no account. The student self-registration (`/register`) is not audited by this change; that gap of RNF-06 (a) is recorded and out of scope.
+- Decision (`docente-maintenance` D5): the form's audit row is written inside the same transaction as the insert, with `origen` `manual`, and the audit insert failing creates no account. (Superseded for `/register` by `register-audit`: the self-registration is now audited; students registered before that change are not backfilled, an accepted gap, decision Q3.)
