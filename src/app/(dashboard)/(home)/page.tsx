@@ -59,23 +59,35 @@ export default async function DashboardPage() {
           {
             key: "pending",
             label: t("queueCounts.pending"),
+            hint: t("queueCounts.pendingHint"),
             value: summary.pendientes,
             icon: Inbox,
             href: "/review",
+            tone: "border-t-primary",
+            chip: "bg-primary/10 text-primary",
+            figure: "",
           },
           {
             key: "overdue",
             label: t("queueCounts.overdue"),
+            hint: t("queueCounts.overdueHint"),
             value: summary.vencidas,
             icon: TriangleAlert,
             href: "/review?plazo=vencida",
+            tone: "border-t-destructive",
+            chip: "bg-destructive/10 text-destructive-ink",
+            figure: summary.vencidas > 0 ? "text-destructive-ink" : "",
           },
           {
             key: "dueSoon",
             label: t("queueCounts.dueSoon"),
+            hint: t("queueCounts.dueSoonHint"),
             value: summary.porVencer,
             icon: Clock,
             href: "/review?plazo=por_vencer",
+            tone: "border-t-warning",
+            chip: "bg-warning/10 text-warning-ink",
+            figure: summary.porVencer > 0 ? "text-warning-ink" : "",
           },
         ]
       : [];
@@ -130,18 +142,27 @@ export default async function DashboardPage() {
               href={card.href}
               prefetch={false}
               data-count={card.key}
-              className="border-border bg-card text-card-foreground shadow-soft hover:bg-primary/5 focus-visible:ring-ring focus-visible:ring-offset-background flex flex-col gap-1 rounded-xl border p-6 outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+              className={`group border-border bg-card text-card-foreground shadow-soft hover:bg-muted/40 focus-visible:ring-ring focus-visible:ring-offset-background flex flex-col gap-1 rounded-xl border border-t-4 p-6 outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${card.tone}`}
             >
-              <span
-                aria-hidden="true"
-                className="bg-brand-ink/10 text-primary mb-3 flex size-12 items-center justify-center rounded-lg"
-              >
-                <card.icon className="size-6" />
+              <span className="mb-3 flex items-start justify-between">
+                <span
+                  aria-hidden="true"
+                  className={`flex size-12 items-center justify-center rounded-lg ${card.chip}`}
+                >
+                  <card.icon className="size-6" />
+                </span>
+                <ArrowRight
+                  aria-hidden="true"
+                  className="text-muted-foreground size-5 transition-transform group-hover:translate-x-0.5"
+                />
               </span>
               <span className="text-label text-muted-foreground">
                 {card.label}
               </span>
-              <span className="text-display tabular-nums">{card.value}</span>
+              <span className={`text-display tabular-nums ${card.figure}`}>
+                {card.value}
+              </span>
+              <span className="text-muted-foreground text-sm">{card.hint}</span>
             </Link>
           ))}
         </div>

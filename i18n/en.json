@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "Justifia Backoffice",
+    "appName": "Justifia",
     "search": "Search",
     "save": "Save",
     "cancel": "Cancel",
@@ -59,7 +59,10 @@
     "queueCounts": {
       "pending": "Pending",
       "overdue": "Overdue",
-      "dueSoon": "Due soon"
+      "dueSoon": "Due soon",
+      "pendingHint": "Awaiting review in your faculty. Open the queue.",
+      "overdueHint": "Remission deadline passed. Handle these first.",
+      "dueSoonHint": "Their deadline ends within the next business days."
     },
     "degraded": "The figures could not be loaded. Try again later.",
     "empty": "You have no dashboard shortcuts for now.",

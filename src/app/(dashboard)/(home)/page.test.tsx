@@ -240,9 +240,9 @@ describe("DashboardPage (BS-HOME-1)", () => {
       "/review?plazo=por_vencer",
     ]);
     expect(cards.map((card) => card.textContent)).toEqual([
-      "queueCounts.pending9",
-      "queueCounts.overdue3",
-      "queueCounts.dueSoon2",
+      "queueCounts.pending9queueCounts.pendingHint",
+      "queueCounts.overdue3queueCounts.overdueHint",
+      "queueCounts.dueSoon2queueCounts.dueSoonHint",
     ]);
     // The queue page is an audited read: the count cards never prefetch it.
     for (const card of cards) {

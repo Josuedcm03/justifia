@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "Backoffice Justifia",
+    "appName": "Justifia",
     "search": "Buscar",
     "save": "Guardar",
     "cancel": "Cancelar",
@@ -59,7 +59,10 @@
     "queueCounts": {
       "pending": "Pendientes",
       "overdue": "Vencidas",
-      "dueSoon": "Vencen pronto"
+      "dueSoon": "Vencen pronto",
+      "pendingHint": "Por revisar en su facultad. Ver en la cola.",
+      "overdueHint": "Plazo de remisión vencido. Atiéndalas primero.",
+      "dueSoonHint": "Su plazo vence en los próximos días hábiles."
     },
     "degraded": "No se pudieron cargar las cifras. Inténtelo de nuevo más tarde.",
     "empty": "Por ahora no tiene accesos directos en el panel.",

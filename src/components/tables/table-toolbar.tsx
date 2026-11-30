@@ -101,7 +101,7 @@ export function TableToolbar({
         role="search"
         aria-label={searchLabel}
         onSubmit={onSubmit}
-        className="flex flex-wrap items-end gap-2"
+        className="flex flex-wrap items-end gap-x-4 gap-y-3"
       >
         {Object.entries(hidden).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={value} />
