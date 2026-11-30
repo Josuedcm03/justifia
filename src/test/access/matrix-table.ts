@@ -51,6 +51,7 @@ const PARAMETERS = "(dashboard)/parameters";
 export const PAGES: Record<string, Row> = {
   "(dashboard)/(home)/page.tsx": row(ALL),
   "(dashboard)/profile/page.tsx": row(ALL),
+  "(dashboard)/settings/page.tsx": row(ALL),
   [`${CATALOG}/asignaturas/page.tsx`]: row(STAFF),
   [`${CATALOG}/asignaturas/new/page.tsx`]: row(STAFF),
   [`${CATALOG}/asignaturas/[id]/edit/page.tsx`]: row(STAFF),
