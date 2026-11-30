@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   redirect: vi.fn((path: string) => {
@@ -11,10 +11,10 @@ const mocks = vi.hoisted(() => ({
   hashPassword: vi.fn(async () => "hashed"),
   signSession: vi.fn(async () => "signed-token"),
   listCarreras: vi.fn(),
-  createUsuario: vi.fn(),
+  registerStudentUsuario: vi.fn(),
   getUsuarioByCorreo: vi.fn(),
-  // Forbidden spies of the staff form's audited path (A8): self-registration
-  // is not audited and never reaches them.
+  // Forbidden spies: the action reaches the audit only through
+  // `registerStudentUsuario` (AEA-5), never the staff creator or the writer.
   createStaffUsuario: vi.fn(),
   insertAuditEvents: vi.fn(),
   // Forbidden spies: registration runs no guard and never reads the session.
@@ -37,8 +37,12 @@ vi.mock("@/lib/auth/cookies", () => ({
 vi.mock("@/lib/auth/password", () => ({ hashPassword: mocks.hashPassword }));
 vi.mock("@/lib/auth/session", () => ({ signSession: mocks.signSession }));
 vi.mock("@/lib/data/carreras", () => ({ listCarreras: mocks.listCarreras }));
+// The real `catalog-write` (`sqlStateOf`) and `roles` (`RolDesconocidoError`)
+// load: they only need these two modules stubbed.
+vi.mock("server-only", () => ({}));
+vi.mock("@/db", () => ({ db: {} }));
 vi.mock("@/lib/data/users", () => ({
-  createUsuario: mocks.createUsuario,
+  registerStudentUsuario: mocks.registerStudentUsuario,
   createStaffUsuario: mocks.createStaffUsuario,
   getUsuarioByCorreo: mocks.getUsuarioByCorreo,
 }));
@@ -53,6 +57,7 @@ vi.mock("@/lib/auth/dal", () => ({
 }));
 
 import { registerAction } from "@/app/(auth)/register/actions";
+import { RolDesconocidoError } from "@/lib/data/roles";
 
 function form(overrides: Record<string, string> = {}) {
   const f = new FormData();
@@ -81,7 +86,7 @@ beforeEach(() => {
     { id: 1, nombre: "Ingenieria" },
     { id: 2, nombre: "Derecho" },
   ]);
-  mocks.createUsuario.mockResolvedValue({ id: 41 });
+  mocks.registerStudentUsuario.mockResolvedValue({ id: 41 });
   mocks.getUsuarioByCorreo.mockResolvedValue(null);
 });
 
@@ -93,7 +98,7 @@ describe("registerAction with registration closed (REGISTRATION_OPEN)", () => {
   it("refuses a complete, valid form and creates nothing", async () => {
     await expect(submit()).resolves.toEqual({ error: "errors.closed" });
 
-    expect(mocks.createUsuario).not.toHaveBeenCalled();
+    expect(mocks.registerStudentUsuario).not.toHaveBeenCalled();
     expect(mocks.hashPassword).not.toHaveBeenCalled();
     expect(mocks.signSession).not.toHaveBeenCalled();
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
@@ -110,7 +115,7 @@ describe("registerAction with registration closed (REGISTRATION_OPEN)", () => {
 
     expect(read).not.toHaveBeenCalled();
     expect(mocks.listCarreras).not.toHaveBeenCalled();
-    expect(mocks.createUsuario).not.toHaveBeenCalled();
+    expect(mocks.registerStudentUsuario).not.toHaveBeenCalled();
   });
 });
 
@@ -122,12 +127,14 @@ describe("registerAction pins with registration open (AEA-4)", () => {
       "REDIRECT:/",
     );
 
-    expect(mocks.createUsuario).toHaveBeenCalledTimes(1);
-    expect(mocks.createUsuario).toHaveBeenCalledWith(
-      expect.objectContaining({
-        login: "nueva@example.test",
-        rol: "estudiante",
-      }),
+    // The writer fixes the role itself: no role is passed, and the posted one
+    // never reaches it (AEA-5).
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledTimes(1);
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledWith(
+      expect.objectContaining({ login: "nueva@example.test" }),
+    );
+    expect(mocks.registerStudentUsuario.mock.calls[0][0]).not.toHaveProperty(
+      "rol",
     );
     expect(mocks.signSession).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -139,23 +146,23 @@ describe("registerAction pins with registration open (AEA-4)", () => {
     expect(mocks.setSessionCookie).toHaveBeenCalledWith("signed-token");
   });
 
-  it("is not audited (A8): it creates through createUsuario and writes no audit row", async () => {
+  it("creates through registerStudentUsuario only: no staff creator and no audit writer of its own", async () => {
     await expect(submit()).rejects.toThrow("REDIRECT:/");
 
-    expect(mocks.createUsuario).toHaveBeenCalledTimes(1);
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledTimes(1);
     expect(mocks.createStaffUsuario).not.toHaveBeenCalled();
     expect(mocks.insertAuditEvents).not.toHaveBeenCalled();
   });
 
-  it("is not audited (A8): its source never names the audited creator or the audit writer", () => {
+  it("its source names registerStudentUsuario and never the staff creator, the audit writer or the removed createUsuario", () => {
     const source = readFileSync(
       join(process.cwd(), "src/app/(auth)/register/actions.ts"),
       "utf8",
     );
 
-    expect(source).toContain("createUsuario(");
+    expect(source).toContain("registerStudentUsuario(");
     expect(source).not.toMatch(
-      /createStaffUsuario|insertAuditEvents|withCatalogWrite|accountCreatedEvent/,
+      /\bcreateUsuario\b|createStaffUsuario|insertAuditEvents|withCatalogWrite|accountCreatedEvent/,
     );
   });
 
@@ -171,7 +178,7 @@ describe("registerAction pins with registration open (AEA-4)", () => {
   it("stores the CIF cleaned like the sign-in cleans it, with no lookup of it", async () => {
     await expect(submit({ cif: "1234-ZZZ" })).rejects.toThrow("REDIRECT:/");
 
-    expect(mocks.createUsuario).toHaveBeenCalledWith(
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledWith(
       expect.objectContaining({ cif: "1234ZZZ" }),
     );
     // The only data read is the careers list and the email lookup;
@@ -184,7 +191,7 @@ describe("registerAction pins with registration open (AEA-4)", () => {
       submit({ confirmPassword: "different-pass" }),
     ).resolves.toEqual({ error: "errors.passwordMismatch" });
 
-    expect(mocks.createUsuario).not.toHaveBeenCalled();
+    expect(mocks.registerStudentUsuario).not.toHaveBeenCalled();
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
   });
 
@@ -193,7 +200,7 @@ describe("registerAction pins with registration open (AEA-4)", () => {
       error: "errors.invalid",
     });
 
-    expect(mocks.createUsuario).not.toHaveBeenCalled();
+    expect(mocks.registerStudentUsuario).not.toHaveBeenCalled();
   });
 
   it("answers an unknown career without creating anything", async () => {
@@ -202,11 +209,13 @@ describe("registerAction pins with registration open (AEA-4)", () => {
     });
 
     expect(mocks.listCarreras).toHaveBeenCalledTimes(1);
-    expect(mocks.createUsuario).not.toHaveBeenCalled();
+    expect(mocks.registerStudentUsuario).not.toHaveBeenCalled();
   });
 
   it("answers a duplicate login without opening a session", async () => {
-    mocks.createUsuario.mockRejectedValue(new Error("unique violation"));
+    mocks.registerStudentUsuario.mockRejectedValue(
+      Object.assign(new Error("unique violation"), { code: "23505" }),
+    );
 
     await expect(submit()).resolves.toEqual({ error: "errors.duplicate" });
 
@@ -219,7 +228,7 @@ describe("registerAction pins with registration open (AEA-4)", () => {
 // derived from the normalized email, and the email and the CIF are required.
 describe("registerAction by email and CIF (FE-26, FE-28, FE-22)", () => {
   function nothingCreated() {
-    expect(mocks.createUsuario).not.toHaveBeenCalled();
+    expect(mocks.registerStudentUsuario).not.toHaveBeenCalled();
     expect(mocks.hashPassword).not.toHaveBeenCalled();
     expect(mocks.signSession).not.toHaveBeenCalled();
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
@@ -231,12 +240,11 @@ describe("registerAction by email and CIF (FE-26, FE-28, FE-22)", () => {
       "REDIRECT:/",
     );
 
-    expect(mocks.createUsuario).toHaveBeenCalledTimes(1);
-    expect(mocks.createUsuario).toHaveBeenCalledWith(
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledTimes(1);
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledWith(
       expect.objectContaining({
         login: "ana.perez@uni.edu",
         correo: "ana.perez@uni.edu",
-        rol: "estudiante",
       }),
     );
   });
@@ -244,7 +252,7 @@ describe("registerAction by email and CIF (FE-26, FE-28, FE-22)", () => {
   it("ignores a login posted by a hand-crafted request", async () => {
     await expect(submit({ login: "other" })).rejects.toThrow("REDIRECT:/");
 
-    expect(mocks.createUsuario).toHaveBeenCalledWith(
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledWith(
       expect.objectContaining({ login: "nueva@example.test" }),
     );
     expect(mocks.signSession).toHaveBeenCalledWith(
@@ -283,8 +291,8 @@ describe("registerAction by email and CIF (FE-26, FE-28, FE-22)", () => {
   ])("stores the posted CIF %j as %j (FE-26, FE-21)", async (typed, stored) => {
     await expect(submit({ cif: typed })).rejects.toThrow("REDIRECT:/");
 
-    expect(mocks.createUsuario).toHaveBeenCalledTimes(1);
-    expect(mocks.createUsuario).toHaveBeenCalledWith(
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledTimes(1);
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledWith(
       expect.objectContaining({ cif: stored }),
     );
   });
@@ -329,11 +337,13 @@ describe("registerAction by email and CIF (FE-26, FE-28, FE-22)", () => {
   });
 
   it("answers a derived Login that is already taken with the duplicate error", async () => {
-    mocks.createUsuario.mockRejectedValue(new Error("unique violation"));
+    mocks.registerStudentUsuario.mockRejectedValue(
+      Object.assign(new Error("unique violation"), { code: "23505" }),
+    );
 
     await expect(submit()).resolves.toEqual({ error: "errors.duplicate" });
 
-    expect(mocks.createUsuario).toHaveBeenCalledTimes(1);
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledTimes(1);
     expect(mocks.signSession).not.toHaveBeenCalled();
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
     expect(mocks.redirect).not.toHaveBeenCalled();
@@ -356,7 +366,7 @@ describe("registerAction by email and CIF (FE-26, FE-28, FE-22)", () => {
 
     await expect(submit({ correo })).rejects.toThrow("REDIRECT:/");
 
-    expect(mocks.createUsuario).toHaveBeenCalledWith(
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledWith(
       expect.objectContaining({ login: correo, correo }),
     );
   });
@@ -370,6 +380,223 @@ describe("registerAction by email and CIF (FE-26, FE-28, FE-22)", () => {
     ).resolves.toEqual({ error: "errors.passwordMismatch" });
 
     expect(mocks.getUsuarioByCorreo).not.toHaveBeenCalled();
+  });
+});
+
+// AEA-5, AEA-6, AEA-7: what the action does around the audited writer.
+describe("registerAction hands the writer only what the server derives (AEA-5)", () => {
+  it("never passes a posted rol, login, actorId or usuarioId to the writer", async () => {
+    await expect(
+      submit({
+        rol: "administrador",
+        login: "other",
+        actorId: "1",
+        usuarioId: "1",
+      }),
+    ).rejects.toThrow("REDIRECT:/");
+
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledTimes(1);
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledWith({
+      login: "nueva@example.test",
+      hashClave: "hashed",
+      nombreCompleto: "Nueva Cuenta",
+      correo: "nueva@example.test",
+      telefono: null,
+      cif: "9999NOTVERIFIED",
+      carreraId: 2,
+    });
+  });
+
+  it("calls the writer once, sets the session cookie and redirects to / outside the try", async () => {
+    await expect(submit()).rejects.toThrow("REDIRECT:/");
+
+    expect(mocks.registerStudentUsuario).toHaveBeenCalledTimes(1);
+    expect(mocks.setSessionCookie).toHaveBeenCalledWith("signed-token");
+    expect(mocks.redirect).toHaveBeenCalledTimes(1);
+    expect(mocks.redirect).toHaveBeenCalledWith("/");
+  });
+
+  it.each([
+    ["registration closed", { closed: true }, {}],
+    ["a password mismatch", {}, { confirmPassword: "different-pass" }],
+    ["invalid data", {}, { correo: "not-an-email" }],
+    ["a career that does not exist", {}, { carreraId: "99" }],
+    [
+      "an email too long for a Login",
+      {},
+      { correo: `${"a".repeat(53)}@uni.edu` },
+    ],
+  ])("%s never calls the writer", async (_label, setup, overrides) => {
+    if ("closed" in setup) mocks.env.REGISTRATION_OPEN = false;
+
+    await submit(overrides);
+
+    expect(mocks.registerStudentUsuario).not.toHaveBeenCalled();
+    expect(mocks.insertAuditEvents).not.toHaveBeenCalled();
+  });
+
+  it.each(["ana@uni.edu", "Ana@Uni.edu", "ANA@UNI.EDU"])(
+    "an existing email in any case (%s) never calls the writer",
+    async (typed) => {
+      mocks.getUsuarioByCorreo.mockResolvedValue({ id: 3 });
+
+      await expect(submit({ correo: typed })).resolves.toEqual({
+        error: "errors.duplicate",
+      });
+
+      expect(mocks.registerStudentUsuario).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("registerAction failures: only a unique violation says duplicate (AEA-6)", () => {
+  let logged: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    logged.mockRestore();
+  });
+
+  function nothingOpened() {
+    expect(mocks.signSession).not.toHaveBeenCalled();
+    expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  }
+
+  it("shows duplicate for an own 23505 and logs nothing", async () => {
+    mocks.registerStudentUsuario.mockRejectedValue(
+      Object.assign(new Error("unique"), { code: "23505" }),
+    );
+
+    await expect(submit()).resolves.toEqual({ error: "errors.duplicate" });
+
+    nothingOpened();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it("shows duplicate for a 23505 on the cause (a wrapped driver error)", async () => {
+    mocks.registerStudentUsuario.mockRejectedValue(
+      new Error("Failed query", { cause: { code: "23505" } }),
+    );
+
+    await expect(submit()).resolves.toEqual({ error: "errors.duplicate" });
+
+    nothingOpened();
+    expect(logged).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a plain error (such as a failed audit insert)", new Error("audit down")],
+    [
+      "another SQLSTATE",
+      Object.assign(new Error("deadlock"), { code: "40P01" }),
+    ],
+    ["a thrown string", "boom"],
+  ])(
+    "shows the generic error for %s, with no session and no redirect",
+    async (_l, failure) => {
+      mocks.registerStudentUsuario.mockRejectedValue(failure);
+
+      await expect(submit()).resolves.toEqual({ error: "errors.generic" });
+
+      nothingOpened();
+    },
+  );
+
+  it("logs one sanitised line: event, error name and SQLSTATE only", async () => {
+    mocks.registerStudentUsuario.mockRejectedValue(
+      Object.assign(new Error("secret nueva@example.test long-enough-pass"), {
+        code: "40P01",
+      }),
+    );
+
+    await submit();
+
+    expect(logged).toHaveBeenCalledTimes(1);
+    const [line] = logged.mock.calls[0] as [string];
+    expect(JSON.parse(line)).toEqual({
+      event: "usuario.register.failed",
+      errorName: "Error",
+      errorCode: "40P01",
+    });
+  });
+
+  it("logs no error code when the failure has none, and the type name of a non-error", async () => {
+    mocks.registerStudentUsuario.mockRejectedValue("boom");
+
+    await submit();
+
+    expect(logged).toHaveBeenCalledTimes(1);
+    const [line] = logged.mock.calls[0] as [string];
+    expect(JSON.parse(line)).toEqual({
+      event: "usuario.register.failed",
+      errorName: "string",
+    });
+  });
+
+  it("holds no form value, password, hash or error message in the log line", async () => {
+    mocks.registerStudentUsuario.mockRejectedValue(
+      new Error(
+        'insert failed for "nueva@example.test" Nueva Cuenta 9999NOTVERIFIED hashed',
+      ),
+    );
+
+    await submit({ telefono: "8888-7777" });
+
+    const text = JSON.stringify(logged.mock.calls);
+    for (const secret of [
+      "nueva@example.test",
+      "Nueva Cuenta",
+      "9999NOTVERIFIED",
+      "8888-7777",
+      "long-enough-pass",
+      "hashed",
+      "insert failed",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it("rethrows RolDesconocidoError: neither message, no session, no redirect", async () => {
+    mocks.registerStudentUsuario.mockRejectedValue(
+      new RolDesconocidoError("estudiante"),
+    );
+
+    await expect(submit()).rejects.toBeInstanceOf(RolDesconocidoError);
+
+    nothingOpened();
+    expect(logged).not.toHaveBeenCalled();
+  });
+});
+
+describe("auth.register.errors.generic exists in both locales (AEA-6)", () => {
+  type Messages = { auth: { register: { errors: Record<string, string> } } };
+  const read = (locale: string) =>
+    JSON.parse(
+      readFileSync(join(process.cwd(), "i18n", `${locale}.json`), "utf8"),
+    ) as Messages;
+  const es = read("es").auth.register.errors;
+  const en = read("en").auth.register.errors;
+
+  it("defines a non-empty generic message in es and en", () => {
+    expect(es.generic).toEqual(expect.any(String));
+    expect(es.generic.trim()).not.toBe("");
+    expect(en.generic).toEqual(expect.any(String));
+    expect(en.generic.trim()).not.toBe("");
+  });
+
+  it("does not say that the account, the email or the CIF exists, nor name a cause", () => {
+    expect(es.generic).not.toBe(es.duplicate);
+    expect(en.generic).not.toBe(en.duplicate);
+    expect(es.generic).not.toMatch(/existe|registrad|duplic|cif|correo/i);
+    expect(en.generic).not.toMatch(/exist|registered|duplicate|cif|email/i);
+  });
+
+  it("has the same error keys in es and en", () => {
+    expect(Object.keys(es).toSorted()).toEqual(Object.keys(en).toSorted());
   });
 });
 

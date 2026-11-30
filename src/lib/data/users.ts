@@ -67,8 +67,9 @@ export type UsuarioConRol = Omit<Usuario, "rolId" | "canceladoEn"> & {
 };
 
 /**
- * Write DTO: callers pass the CODE; `createUsuario` resolves it to the
- * catalog id internally (design.md decision 4).
+ * Write DTO: callers pass the CODE; `registerStudentUsuario` and
+ * `createStaffUsuario` resolve it to the catalog id internally (design.md
+ * decision 4).
  */
 export type NuevoUsuarioConRol = Omit<NuevoUsuario, "rolId"> & {
   rol: RolUsuario;
@@ -548,7 +549,8 @@ export async function updateClaveAndClearFlag(
 
 /**
  * What `db` and a transaction handle share for the one account insert, so
- * `createUsuario` and `createStaffUsuario` write the row the same way.
+ * `registerStudentUsuario` and `createStaffUsuario` write the row the same
+ * way.
  */
 type InsertExecutor = Pick<typeof db, "insert">;
 
@@ -581,24 +583,13 @@ async function insertUsuario(
 }
 
 /**
- * Self-registration only (A8): a student account is not audited, and no
- * authenticated actor exists at that insert. Staff accounts are created
- * through `createStaffUsuario`.
- */
-export async function createUsuario(
-  data: NuevoUsuarioConRol,
-): Promise<UsuarioConRol> {
-  const rolId = await getRolIdByCodigo(data.rol);
-  return insertUsuario(db, data, rolId);
-}
-
-/**
  * The account creation of the staff form (SAC-AUD-1, D5): the account and its
  * one `usuario.creado` row (field names only, origin manual) share one short
  * transaction, the audit insert being the last statement, so a failure on
  * either side leaves no account. The role id is resolved BEFORE the
- * transaction: `RolDesconocidoError` surfaces as it does for `createUsuario`
- * and no second pool connection is taken while one is held. The catalog lock is
+ * transaction: `RolDesconocidoError` surfaces as it does for
+ * `registerStudentUsuario` and no second pool connection is taken while one is
+ * held. The catalog lock is
  * not taken (A9): a new account is active and has no grupo, and the unique
  * email closes concurrent creations. `actorId` is the session user, never a
  * value of the request.

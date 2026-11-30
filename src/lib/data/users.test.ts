@@ -16,7 +16,6 @@ import { RolDesconocidoError } from "@/lib/data/roles";
 import {
   buildDocentesWhere,
   createStaffUsuario,
-  createUsuario,
   createUsuariosBulk,
   findLoginAccount,
   getCatalogActor,
@@ -176,52 +175,6 @@ describe("updateClaveAndClearFlag (FPC: Successful change)", () => {
     );
     expect(text).toBe('"Usuario"."Id" = $1');
     expect(params).toEqual([42]);
-  });
-});
-
-describe("createUsuario (SR-16: facultadId is accepted and persisted)", () => {
-  function stubInsert(inserted: Record<string, unknown>) {
-    const calls: { table: unknown; values: Record<string, unknown> }[] = [];
-    (db as unknown as Record<string, unknown>).select = () => ({
-      from: () => ({
-        where: () => ({ limit: async () => [{ id: 4 }] }),
-      }),
-    });
-    (db as unknown as Record<string, unknown>).insert = (table: unknown) => ({
-      values: (values: Record<string, unknown>) => {
-        calls.push({ table, values });
-        return { returning: async () => [{ ...values, id: 77, ...inserted }] };
-      },
-    });
-    return calls;
-  }
-
-  const base = {
-    login: "sec1",
-    hashClave: "hash",
-    rol: "secretaria" as const,
-    nombreCompleto: "Rosa Lopez",
-  };
-
-  it("writes the facultadId it was given and returns it", async () => {
-    const calls = stubInsert({ facultadId: 3, carreraId: null });
-
-    const created = await createUsuario({ ...base, facultadId: 3 });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].table).toBe(usuario);
-    expect(calls[0].values).toMatchObject({ facultadId: 3, rolId: 4 });
-    expect(created.facultadId).toBe(3);
-    expect(created.rol).toBe("secretaria");
-  });
-
-  it("leaves facultadId out when none is given, and returns null", async () => {
-    const calls = stubInsert({ facultadId: null, carreraId: null });
-
-    const created = await createUsuario(base);
-
-    expect(calls[0].values).not.toHaveProperty("facultadId");
-    expect(created.facultadId).toBeNull();
   });
 });
 
@@ -1010,7 +963,7 @@ describe("createStaffUsuario (SAC-AUD-1, D5: audited staff creation)", () => {
     ]);
   });
 
-  it("throws RolDesconocidoError as createUsuario does, before any transaction opens", async () => {
+  it("throws RolDesconocidoError before any transaction opens", async () => {
     const { steps, writes } = stubStaff({ roles: [] });
 
     await expect(createStaffUsuario(9, input)).rejects.toBeInstanceOf(
@@ -1021,7 +974,7 @@ describe("createStaffUsuario (SAC-AUD-1, D5: audited staff creation)", () => {
     expect(writes).toEqual([]);
   });
 
-  it("inserts the account with the resolved role id and the code removed, and returns the same DTO as createUsuario", async () => {
+  it("inserts the account with the resolved role id and the code removed, and returns the account with its role code", async () => {
     const { writes } = stubStaff({ roles: [{ id: 6 }] });
 
     const created = await createStaffUsuario(9, input);
@@ -1043,6 +996,19 @@ describe("createStaffUsuario (SAC-AUD-1, D5: audited staff creation)", () => {
       facultadId: 3,
       rol: "secretaria",
     });
+  });
+
+  it("leaves facultadId out of the insert when none is given (SR-16)", async () => {
+    const { writes } = stubStaff();
+
+    await createStaffUsuario(9, {
+      login: input.login,
+      hashClave: input.hashClave,
+      rol: "secretaria",
+      nombreCompleto: input.nombreCompleto,
+    });
+
+    expect(writes[0].values).not.toHaveProperty("facultadId");
   });
 
   it.each(["docente", "coordinacion", "secretaria"] as const)(
@@ -1112,22 +1078,6 @@ describe("createStaffUsuario (SAC-AUD-1, D5: audited staff creation)", () => {
 
     expect(steps).not.toContain("insert audit");
     expect(steps.at(-1)).toBe("rollback");
-  });
-
-  it("leaves createUsuario unchanged: no transaction and no audit row", async () => {
-    const { steps, writes } = stubStaff();
-    (db as unknown as Record<string, unknown>).insert = (table: unknown) => ({
-      values: (values: object) => {
-        writes.push({ table, values });
-        steps.push("insert usuario");
-        return { returning: async () => [{ ...values, id: 78 }] };
-      },
-    });
-
-    await createUsuario(input);
-
-    expect(steps).toEqual(["role lookup", "insert usuario"]);
-    expect(writes.map((w) => w.table)).toEqual([usuario]);
   });
 });
 

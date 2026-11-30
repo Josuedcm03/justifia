@@ -822,7 +822,8 @@
         "duplicate": "El CIF o el correo ya están registrados.",
         "emailTooLong": "El correo no puede superar los 60 caracteres.",
         "passwordMismatch": "Las contraseñas no coinciden",
-        "closed": "El registro de estudiantes no está habilitado en este momento."
+        "closed": "El registro de estudiantes no está habilitado en este momento.",
+        "generic": "No pudimos completar tu registro. Inténtalo de nuevo en unos minutos."
       },
       "sections": {
         "identity": "Tus datos",
