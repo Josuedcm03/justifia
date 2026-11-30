@@ -51,6 +51,8 @@ export type DataTableProps<T> = {
   sorting?: { sort: ListSort<string>; onSort: (key: string) => void };
   /** A list navigation is in flight: dim the rows, keep them visible. */
   pending?: boolean;
+  /** Extra classes for one row, e.g. a highlight; the cells are untouched. */
+  rowClassName?: (row: T) => string | undefined;
 };
 
 /**
@@ -71,6 +73,7 @@ export function DataTable<T>({
   caption,
   sorting,
   pending = false,
+  rowClassName,
 }: DataTableProps<T>) {
   const t = useTranslations("tables");
 
@@ -162,7 +165,7 @@ export function DataTable<T>({
         )}
       >
         {table.getRowModel().rows.map((row) => (
-          <TableRow key={row.id}>
+          <TableRow key={row.id} className={rowClassName?.(row.original)}>
             {row.getVisibleCells().map((cell) => {
               const meta = cell.column.columnDef.meta;
               return (
