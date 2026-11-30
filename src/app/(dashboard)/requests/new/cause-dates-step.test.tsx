@@ -112,6 +112,9 @@ describe("CauseDatesStep", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: "Causa médica" }));
     await userEvent.type(start(), "2026-10-01");
+    // Picking the start already filled the end with the same day.
+    expect(end()).toHaveValue("2026-10-01");
+    await userEvent.clear(end());
     await userEvent.type(end(), "2026-10-03");
     await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
@@ -418,5 +421,40 @@ describe("CauseDatesStep: the future-start notice (FE-19)", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.getByRole("note")).toHaveTextContent(NOTICE);
     expect(start()).not.toHaveAttribute("aria-invalid");
+  });
+});
+
+describe("CauseDatesStep end-date default", () => {
+  it("copies the start date to an empty end date", () => {
+    renderIntl(<CauseDatesStep initial={EMPTY} />);
+
+    fireEvent.change(start(), { target: { value: "2026-10-05" } });
+
+    expect(end()).toHaveValue("2026-10-05");
+  });
+
+  it("keeps the end date editable after the default", () => {
+    renderIntl(<CauseDatesStep initial={EMPTY} />);
+
+    fireEvent.change(start(), { target: { value: "2026-10-05" } });
+    fireEvent.change(end(), { target: { value: "2026-10-08" } });
+
+    expect(end()).toHaveValue("2026-10-08");
+  });
+
+  it("never overwrites an end date that already has a value", () => {
+    renderIntl(<CauseDatesStep initial={FILLED} />);
+
+    fireEvent.change(start(), { target: { value: "2026-10-02" } });
+
+    expect(end()).toHaveValue("2026-10-03");
+  });
+
+  it("leaves the end date empty when the start date is cleared", () => {
+    renderIntl(<CauseDatesStep initial={EMPTY} />);
+
+    fireEvent.change(start(), { target: { value: "" } });
+
+    expect(end()).toHaveValue("");
   });
 });

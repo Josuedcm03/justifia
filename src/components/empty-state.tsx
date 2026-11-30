@@ -39,7 +39,10 @@ export function EmptyState(props: EmptyStateProps) {
       <div className="border-border bg-card flex flex-col items-start gap-4 rounded-xl border px-6 py-12 text-center sm:items-center">
         <p className="text-muted-foreground max-w-prose">{props.message}</p>
         {props.action ? (
-          <Link href={props.action.href} className={buttonVariants()}>
+          <Link
+            href={props.action.href}
+            className={buttonVariants({ size: "lg" })}
+          >
             {props.action.label}
           </Link>
         ) : null}

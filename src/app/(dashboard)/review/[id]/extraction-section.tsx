@@ -255,14 +255,17 @@ export function ExtractionSection({
   );
 
   return (
-    <Section id="extraction" title={t("detail.sections.extraction")}>
+    <Section
+      id="extraction"
+      title={t("detail.sections.extraction")}
+      // How to read the extracted data is explanation, so it opens from the
+      // "i"; the notices about a problem stay in the page.
+      hint={extractions.degraded ? undefined : t("extraction.note")}
+    >
       {extractions.degraded ? (
         <DegradedAlert message={t("extraction.degraded")} />
       ) : (
         <>
-          <p className="text-muted-foreground max-w-prose text-sm">
-            {t("extraction.note")}
-          </p>
           {waitingForSetup ? <ConfigurationNotice /> : null}
           <ul className="flex flex-col gap-6">
             {listed.map(({ item, display }) => (

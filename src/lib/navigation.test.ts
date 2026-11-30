@@ -52,8 +52,8 @@ const ALL_ROLES: readonly RolUsuario[] = [
 // Characterization pin (BS-NAV-1): the list the sidebar rendered before the
 // config moved out of `app-sidebar.tsx`, plus the `/requests` and `/review`
 // entries main added and the merge dropped (Batch S). Content and order must not
-// change (D7: the settings entry stays as it was, even though its route does not
-// exist). Proved by a mutation check, see apply-progress.
+// change (D7: the settings entry stays as it was; its route now redirects to the
+// profile). Proved by a mutation check, see apply-progress.
 describe("NAV_ITEMS (BS-NAV-1 characterization)", () => {
   it("equals the previous sidebar list in content and order", () => {
     expect(NAV_ITEMS).toEqual([

@@ -468,6 +468,7 @@ describe("InscripcionesPage row toggle (EA-DEACT-1, EA-REACT-1, RNF-12)", () => 
     const create = screen.getByRole("link", { name: en.rowLinks.create });
     expect(create).toHaveAttribute("href", "/catalog/inscripciones/assign");
     expect(create).toHaveAttribute("data-prefetch", "false");
+    expect(create).toHaveClass("h-11");
   });
 
   // The reactivation toggle and the assign link never share a row: an inactive

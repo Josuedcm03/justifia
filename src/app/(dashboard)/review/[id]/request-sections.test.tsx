@@ -5,6 +5,7 @@ import { messages, renderIntl } from "@/app/(dashboard)/review/test-support";
 import {
   HistorySection,
   RequestSection,
+  RequestSubtitle,
   StudentSection,
 } from "@/app/(dashboard)/review/[id]/request-sections";
 import type { RequestDetail } from "@/lib/data/solicitud-detail";
@@ -33,18 +34,34 @@ function fact(label: string) {
   return term.nextElementSibling as HTMLElement;
 }
 
-describe("StudentSection consent fact (RF-01 d, RN-25)", () => {
+describe("StudentSection consent line (RF-01 d, RN-25)", () => {
+  /** The consent is one small muted line, not a labelled fact. */
+  function line(pattern: RegExp) {
+    return screen.getByText(pattern, { selector: "p" });
+  }
+
   it("shows the version and the Managua date and time of a recorded consent", () => {
     renderIntl(<StudentSection student={STUDENT} consent={RECORDED} />);
 
-    const value = fact(en.fields.consent);
-    expect(value).toHaveTextContent("Version 2026-10-20, Oct 21, 2026");
-    expect(value.textContent).toMatch(/2:05\s?PM/);
+    const text = line(/^Consent: version/);
+    expect(text).toHaveTextContent("Consent: version 2026-10-20, Oct 21, 2026");
+    expect(text.textContent).toMatch(/2:05\s?PM/);
     expect(
       within(
         screen.getByRole("region", { name: en.sections.student }),
-      ).getByText(en.fields.consent),
+      ).getByText(/^Consent: version/),
     ).toBeInTheDocument();
+  });
+
+  it("is a single small muted line at the bottom of the card, not a fact", () => {
+    renderIntl(<StudentSection student={STUDENT} consent={RECORDED} />);
+
+    const text = line(/^Consent: version/);
+    expect(text).toHaveClass("text-muted-foreground", "text-xs");
+    expect(text.closest("dl")).toBeNull();
+    expect(screen.queryByText("Consent", { selector: "dt" })).toBeNull();
+    const card = screen.getByRole("region", { name: en.sections.student });
+    expect(card.lastElementChild).toBe(text);
   });
 
   it("converts an instant that is already the next day in UTC to Managua time", () => {
@@ -58,49 +75,50 @@ describe("StudentSection consent fact (RF-01 d, RN-25)", () => {
       />,
     );
 
-    const value = fact(en.fields.consent);
-    expect(value).toHaveTextContent("Oct 21, 2026");
-    expect(value.textContent).toMatch(/9:30\s?PM/);
+    const text = line(/^Consent: version/);
+    expect(text).toHaveTextContent("Oct 21, 2026");
+    expect(text.textContent).toMatch(/9:30\s?PM/);
   });
 
   it("speaks Spanish", () => {
     renderIntl(<StudentSection student={STUDENT} consent={RECORDED} />, "es");
 
-    const value = fact(es.fields.consent);
-    expect(value).toHaveTextContent("Versión 2026-10-20, 21 oct 2026");
-    expect(value.textContent).toContain("14:05");
+    const text = line(/^Consentimiento: versión/);
+    expect(text).toHaveTextContent(
+      "Consentimiento: versión 2026-10-20, 21 oct 2026",
+    );
+    expect(text.textContent).toContain("14:05");
   });
 
   it("says that no consent is recorded for a request presented before consent existed", () => {
     renderIntl(<StudentSection student={STUDENT} consent={null} />);
 
-    expect(fact(en.fields.consent)).toHaveTextContent(
-      "Not recorded (presented before consent existed)",
+    expect(line(/^Consent: not recorded/)).toHaveTextContent(
+      "Consent: not recorded (presented before consent existed)",
     );
-    expect(screen.queryByText(/Version 2026/)).toBeNull();
+    expect(screen.queryByText(/version 2026/)).toBeNull();
   });
 
-  it("words the legacy label in Spanish", () => {
+  it("words the legacy line in Spanish", () => {
     renderIntl(<StudentSection student={STUDENT} consent={null} />, "es");
 
-    expect(fact(es.fields.consent)).toHaveTextContent(
-      "No registrado (presentada antes de que existiera el consentimiento)",
+    expect(line(/^Consentimiento: no registrado/)).toHaveTextContent(
+      "Consentimiento: no registrado (presentada antes de que existiera el consentimiento)",
     );
   });
 
   it.each([
-    ["recorded", RECORDED],
-    ["legacy", null],
+    ["recorded", RECORDED, /^Consent: version/],
+    ["legacy", null, /^Consent: not recorded/],
   ] as const)(
     "carries text only for a %s consent: no alert and no error styling",
-    (_name, consent) => {
+    (_name, consent, pattern) => {
       renderIntl(<StudentSection student={STUDENT} consent={consent} />);
 
-      const value = fact(en.fields.consent);
-      expect(value).toHaveTextContent(/\S/);
+      const text = line(pattern);
+      expect(text).toHaveTextContent(/\S/);
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(value.className).not.toMatch(/destructive|warning/);
-      expect(value.querySelector("[class*='destructive']")).toBeNull();
+      expect(text.className).not.toMatch(/destructive|warning/);
     },
   );
 
@@ -111,6 +129,83 @@ describe("StudentSection consent fact (RF-01 d, RN-25)", () => {
     expect(fact(en.fields.cif)).toHaveTextContent("2021-0042");
     expect(fact(en.fields.career)).toHaveTextContent("Ingenieria de Sistemas");
     expect(fact(en.fields.email)).toHaveTextContent("ana@uam.edu.ni");
+  });
+});
+
+describe("RequestSection facts and RequestSubtitle (final UI audit)", () => {
+  const detail = {
+    estado: "pendiente",
+    causa: "medica",
+    fechaInicio: "2026-10-01",
+    fechaFin: "2026-10-03",
+    presentadaEn: new Date("2026-10-03T15:00:00Z"),
+    reenviadaEn: new Date("2026-10-05T15:00:00Z"),
+  } as RequestDetail;
+
+  it("keeps cause, dates, presented and resubmitted, and no state or deadline field", () => {
+    renderIntl(<RequestSection detail={detail} />);
+
+    const labels = [...document.querySelectorAll("dt")].map(
+      (term) => term.textContent,
+    );
+    expect(labels).toEqual([
+      en.fields.cause,
+      en.fields.period,
+      en.fields.presented,
+      en.fields.resubmitted,
+    ]);
+    expect(screen.queryByText(en.states.pendiente)).toBeNull();
+  });
+
+  it("puts the state and the deadline with its date on the subtitle line", () => {
+    renderIntl(
+      <RequestSubtitle
+        text="Request 6, presented Oct 29, 2026"
+        estado="pendiente"
+        deadline={{
+          status: "vencida",
+          label: "Overdue (Nov 2)",
+        }}
+      />,
+    );
+
+    const line = screen.getByText("Request 6, presented Oct 29, 2026")
+      .parentElement as HTMLElement;
+    expect(line).toHaveTextContent(
+      "Request 6, presented Oct 29, 2026·Pending·Overdue (Nov 2)",
+    );
+    expect(within(line).getByText("Overdue (Nov 2)")).toHaveClass(
+      "bg-destructive/10",
+    );
+    expect(within(line).getByText("Pending")).toHaveClass("rounded-full");
+  });
+
+  it("shows no deadline for a request that is not pending", () => {
+    renderIntl(
+      <RequestSubtitle text="Request 6" estado="aprobada" deadline={null} />,
+    );
+
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(screen.queryByText(/Overdue|Due/)).toBeNull();
+  });
+
+  it("carries the alert window of a due-soon state as its hover wording", () => {
+    renderIntl(
+      <RequestSubtitle
+        text="Request 6"
+        estado="pendiente"
+        deadline={{
+          status: "por_vencer",
+          label: "Due soon (Dec 1)",
+          hint: "Due within 1 business day",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Due soon (Dec 1)")).toHaveAttribute(
+      "title",
+      "Due within 1 business day",
+    );
   });
 });
 
@@ -196,7 +291,7 @@ describe("RequestSection cause label (NP-11)", () => {
   } as RequestDetail;
 
   it("shows the label of the cause of an existing request", () => {
-    renderIntl(<RequestSection detail={detail} deadline={null} />);
+    renderIntl(<RequestSection detail={detail} />);
 
     expect(fact(en.fields.cause)).toHaveTextContent("Medical");
   });

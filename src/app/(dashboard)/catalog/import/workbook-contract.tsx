@@ -87,7 +87,7 @@ export function WorkbookContract({ children }: { children?: ReactNode }) {
           <h2 id="import-contract-title" className="text-headline">
             {t("title")}
           </h2>
-          <p className="text-muted-foreground max-w-prose">{t("intro")}</p>
+          <p className="text-muted-foreground">{t("intro")}</p>
         </div>
         <a
           href={TEMPLATE_PATH}
@@ -112,9 +112,7 @@ export function WorkbookContract({ children }: { children?: ReactNode }) {
             </li>
           ))}
         </ol>
-        <p className="text-muted-foreground max-w-prose text-sm">
-          {t("legend")}
-        </p>
+        <p className="text-muted-foreground text-sm">{t("legend")}</p>
       </div>
 
       <div className="flex flex-col gap-2">

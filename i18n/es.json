@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "Backoffice Justifia",
+    "appName": "Justifia",
     "search": "Buscar",
     "save": "Guardar",
     "cancel": "Cancelar",
@@ -9,7 +9,8 @@
     "hidePassword": "Ocultar contraseña",
     "tagline": "Sus justificaciones académicas, en un solo lugar.",
     "institution": "Universidad Americana - UAM",
-    "privacyNotice": "Aviso de privacidad"
+    "privacyNotice": "Aviso de privacidad",
+    "moreInfo": "Más información"
   },
   "nav": {
     "dashboard": "Panel",
@@ -55,8 +56,14 @@
     "subtitle": "Inicio de su trabajo en Justifia",
     "totalUsers": "Usuarios totales",
     "activeUsers": "Usuarios activos",
+    "queueCounts": {
+      "pending": "Pendientes de revisión",
+      "overdue": "Plazo de remisión vencido",
+      "dueSoon": "Plazo de remisión por vencer"
+    },
     "degraded": "No se pudieron cargar las cifras. Inténtelo de nuevo más tarde.",
     "empty": "Por ahora no tiene accesos directos en el panel.",
+    "emptyDocente": "Los docentes reciben las justificaciones aprobadas por correo institucional. No necesita usar el sistema.",
     "shortcuts": {
       "myRequests": "Consulta el estado de tus solicitudes de justificación.",
       "newRequest": "Presenta una nueva solicitud de justificación.",
@@ -1322,6 +1329,9 @@
         "dueSoon": "{days, plural, =0 {Vence hoy} one {Vence en # día hábil o menos} other {Vence en # días hábiles o menos}}",
         "overdue": "Vencida",
         "due": "Vence el {date}",
+        "onTimeOn": "Vence {date}",
+        "dueSoonOn": "Por vencer · {date}",
+        "overdueOn": "Vencida · {date}",
         "paused": "Plazo en pausa"
       },
       "review": "Revisar",
@@ -1340,11 +1350,25 @@
       },
       "search": {
         "label": "Buscar solicitudes",
-        "placeholder": "Nombre, CIF o carrera"
+        "placeholder": "Nombre o CIF"
+      },
+      "filters": {
+        "career": {
+          "label": "Carrera",
+          "all": "Todas"
+        },
+        "deadline": {
+          "label": "Plazo",
+          "all": "Todos",
+          "vencida": "Vencidas",
+          "por_vencer": "Por vencer",
+          "en_plazo": "En plazo"
+        }
       },
       "noResults": {
         "title": "Sin resultados para «{q}»",
-        "hint": "Pruebe con otro nombre, CIF o carrera.",
+        "titleFiltered": "Sin resultados con estos filtros",
+        "hint": "Pruebe con otro nombre o CIF, o cambie los filtros.",
         "clear": "Limpiar búsqueda"
       }
     },
@@ -1528,7 +1552,7 @@
     "detail": {
       "title": "Solicitud de {name}",
       "unnamed": "Estudiante sin nombre",
-      "description": "Solicitud {id}, presentada el {date}.",
+      "description": "Solicitud {id}, presentada el {date}",
       "back": "Volver a la cola",
       "notSet": "Sin dato",
       "states": {
@@ -1537,6 +1561,11 @@
         "aprobada": "Aprobada",
         "rechazada": "Rechazada",
         "en_revision_coordinacion": "En revisión de coordinación"
+      },
+      "deadlineInline": {
+        "en_plazo": "En plazo ({date})",
+        "por_vencer": "Por vencer ({date})",
+        "vencida": "Vencida ({date})"
       },
       "changes": {
         "title": "Cambios desde la devolución",
@@ -1569,17 +1598,15 @@
         "period": "Fechas de la inasistencia",
         "presented": "Presentada",
         "resubmitted": "Reenviada",
-        "deadline": "Plazo",
         "name": "Nombre",
         "cif": "CIF",
         "career": "Carrera",
-        "email": "Correo",
-        "consent": "Consentimiento"
+        "email": "Correo"
       },
       "period": "{start} al {end}",
       "consent": {
-        "recorded": "Versión {version}, {date}",
-        "notRecorded": "No registrado (presentada antes de que existiera el consentimiento)"
+        "line": "Consentimiento: versión {version}, {date}",
+        "lineNotRecorded": "Consentimiento: no registrado (presentada antes de que existiera el consentimiento)"
       },
       "subject": {
         "group": "Grupo {number}",

@@ -91,7 +91,7 @@ export function AsignaturaGruposSection({
         </>
       ) : (
         <div className="border-border bg-card flex flex-col items-start gap-4 rounded-xl border px-6 py-8">
-          <p className="text-muted-foreground max-w-prose">{labels.empty}</p>
+          <p className="text-muted-foreground">{labels.empty}</p>
           {activo ? (
             <Link href={addHref} className={buttonVariants()}>
               {labels.add}

@@ -1,5 +1,12 @@
 import Link from "next/link";
-import { ArrowRight, UserCheck, Users } from "lucide-react";
+import {
+  ArrowRight,
+  Clock,
+  Inbox,
+  TriangleAlert,
+  UserCheck,
+  Users,
+} from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
 import { DegradedAlert } from "@/components/degraded-alert";
@@ -8,6 +15,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/dal";
 import { canCreateUsers } from "@/lib/auth/permissions";
+import { getQueueSummary } from "@/lib/data/queue-summary";
 import { getDashboardStats } from "@/lib/data/users";
 import { shortcutsFor } from "@/lib/navigation";
 
@@ -23,6 +31,9 @@ import { shortcutsFor } from "@/lib/navigation";
  * - A failed stats read shows the degraded alert instead of zeros (R10).
  * - For the secretary, the review shortcut leads the page as a featured card,
  *   above the counts: it is where her work starts. Same link, same order.
+ * - The secretary's counts are her own work, not the user totals: pending,
+ *   overdue and due-soon requests of her scope, each linking to the queue with
+ *   the matching deadline filter. They are counts only and write no audit row.
  */
 export default async function DashboardPage() {
   const user = await requireUser();
@@ -35,7 +46,45 @@ export default async function DashboardPage() {
       ? allShortcuts.find((link) => link.key === "review")
       : undefined;
   const shortcuts = allShortcuts.filter((link) => link !== featured);
-  const stats = canCreateUsers(user.rol) ? await getDashboardStats() : null;
+  const isSecretary = user.rol === "secretaria";
+  const stats =
+    !isSecretary && canCreateUsers(user.rol) ? await getDashboardStats() : null;
+  const summary = isSecretary
+    ? await getQueueSummary(Number(user.sub), user.rol)
+    : null;
+
+  const queueCounts =
+    summary && !summary.degraded
+      ? [
+          {
+            key: "pending",
+            label: t("queueCounts.pending"),
+            value: summary.pendientes,
+            icon: Inbox,
+            href: "/review",
+            tone: "border-t-primary",
+            chip: "bg-primary/10 text-primary",
+          },
+          {
+            key: "overdue",
+            label: t("queueCounts.overdue"),
+            value: summary.vencidas,
+            icon: TriangleAlert,
+            href: "/review?plazo=vencida",
+            tone: "border-t-destructive",
+            chip: "bg-destructive/10 text-destructive-ink",
+          },
+          {
+            key: "dueSoon",
+            label: t("queueCounts.dueSoon"),
+            value: summary.porVencer,
+            icon: Clock,
+            href: "/review?plazo=por_vencer",
+            tone: "border-t-warning",
+            chip: "bg-warning/10 text-warning-ink",
+          },
+        ]
+      : [];
 
   const counts = stats
     ? [
@@ -50,7 +99,7 @@ export default async function DashboardPage() {
 
   return (
     <PageFrame>
-      <PageHeader title={t("title")} description={t("subtitle")} />
+      <PageHeader title={t("title")} />
 
       {featured ? (
         <Link
@@ -76,8 +125,36 @@ export default async function DashboardPage() {
         </Link>
       ) : null}
 
-      {stats?.degraded ? (
+      {stats?.degraded || summary?.degraded ? (
         <DegradedAlert message={t("degraded")} />
+      ) : queueCounts.length > 0 ? (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {queueCounts.map((card) => (
+            // The audited queue page is never prefetched (SR-11).
+            <Link
+              key={card.key}
+              href={card.href}
+              prefetch={false}
+              data-count={card.key}
+              className={`group border-border bg-card text-card-foreground shadow-soft hover:bg-muted/40 focus-visible:ring-ring focus-visible:ring-offset-background flex flex-col gap-1 rounded-xl border border-t-4 p-6 outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${card.tone}`}
+            >
+              <span className="mb-3 flex items-start justify-between">
+                <span
+                  aria-hidden="true"
+                  className={`flex size-12 items-center justify-center rounded-lg ${card.chip}`}
+                >
+                  <card.icon className="size-6" />
+                </span>
+                <ArrowRight
+                  aria-hidden="true"
+                  className="text-muted-foreground size-5 transition-transform group-hover:translate-x-0.5"
+                />
+              </span>
+              <span className="text-sm font-medium">{card.label}</span>
+              <span className="text-display tabular-nums">{card.value}</span>
+            </Link>
+          ))}
+        </div>
       ) : counts.length > 0 ? (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {counts.map((card) => (
@@ -126,8 +203,10 @@ export default async function DashboardPage() {
             </Link>
           ))}
         </div>
-      ) : !stats && !featured ? (
-        <p className="text-muted-foreground max-w-prose">{t("empty")}</p>
+      ) : !stats && !summary && !featured ? (
+        <p className="text-muted-foreground">
+          {t(user.rol === "docente" ? "emptyDocente" : "empty")}
+        </p>
       ) : null}
     </PageFrame>
   );

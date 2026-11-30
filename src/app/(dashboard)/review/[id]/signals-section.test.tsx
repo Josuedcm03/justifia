@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { describe, expect, it, vi } from "vitest";
 
@@ -17,6 +18,12 @@ vi.mock("next/link", async () =>
 
 const en = messages.en.review;
 const es = messages.es.review;
+
+/** The "i" next to the title is a button too; the controls are the others. */
+const controlsOf = (root: HTMLElement) =>
+  within(root).queryAllByRole("button", {
+    name: (name) => name !== messages.en.common.moreInfo,
+  });
 
 const REPORT: SignalView = {
   verdict: "review_carefully",
@@ -71,6 +78,13 @@ function show(
 
 const section = (name = en.signals.title) =>
   screen.getByRole("region", { name });
+
+/** The note only explains, so it opens from the "i" next to the title. */
+async function openNote(root: HTMLElement = section()) {
+  await userEvent.click(
+    within(root).getByRole("button", { name: messages.en.common.moreInfo }),
+  );
+}
 
 function fact(label: string, root: HTMLElement = section()) {
   const term = within(root).getByText(label, { selector: "dt" });
@@ -164,13 +178,26 @@ describe("SignalsSection content (Section content)", () => {
     );
   });
 
-  it("shows the verdict in words in a status paragraph, with the display-only sentence", () => {
+  it("shows the verdict in words in a status paragraph, with the display-only sentence behind the i", async () => {
     show(REPORT);
 
     const status = within(section()).getByRole("status");
     expect(status).toHaveTextContent("Suggestion: Review carefully");
-    expect(section()).toHaveTextContent(en.signals.note);
+    // The sentence is explanation: hidden until the "i" is pressed.
+    expect(screen.queryByText(en.signals.note)).toBeNull();
+    await openNote();
+    expect(await screen.findByText(en.signals.note)).toBeInTheDocument();
     expect(en.signals.note).toMatch(/does not change the state of the request/);
+  });
+
+  it("offers no note button when the read is degraded", () => {
+    show(null, { degraded: true });
+
+    expect(
+      within(section()).queryByRole("button", {
+        name: messages.en.common.moreInfo,
+      }),
+    ).toBeNull();
   });
 
   it.each<[Verdict, string]>([
@@ -397,11 +424,14 @@ describe("SignalsSection for coordination (Signals UI i18n)", () => {
     );
   }
 
-  it("states that the suggestion supports the answer and says nothing of a decision", () => {
+  it("states that the suggestion supports the answer and says nothing of a decision", async () => {
     showForCoordination();
 
-    expect(section()).toHaveTextContent(en.signals.coordinationNote);
-    expect(section()).not.toHaveTextContent(en.signals.note);
+    await openNote();
+    expect(
+      await screen.findByText(en.signals.coordinationNote),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(en.signals.note)).toBeNull();
     expect(section()).not.toHaveTextContent(/decision/i);
   });
 
@@ -422,20 +452,26 @@ describe("SignalsSection for coordination (Signals UI i18n)", () => {
     expect(section()).not.toHaveTextContent(/Request \d|earlier request/);
   });
 
-  it("speaks Spanish with the coordination note", () => {
+  it("speaks Spanish with the coordination note", async () => {
     showForCoordination("es");
 
     const root = screen.getByRole("region", { name: es.signals.title });
-    expect(root).toHaveTextContent(es.signals.coordinationNote);
+    await userEvent.click(
+      within(root).getByRole("button", { name: messages.es.common.moreInfo }),
+    );
+    expect(
+      await screen.findByText(es.signals.coordinationNote),
+    ).toBeInTheDocument();
     expect(root).toHaveTextContent("Sugerencia: Revisar con cuidado");
     expect(root).not.toHaveTextContent(/decisi/i);
   });
 
-  it("keeps the secretary note by default", () => {
+  it("keeps the secretary note by default", async () => {
     show(COORDINATION_VIEW);
 
-    expect(section()).toHaveTextContent(en.signals.note);
-    expect(section()).not.toHaveTextContent(en.signals.coordinationNote);
+    await openNote();
+    expect(await screen.findByText(en.signals.note)).toBeInTheDocument();
+    expect(screen.queryByText(en.signals.coordinationNote)).toBeNull();
   });
 });
 
@@ -636,7 +672,7 @@ describe("SignalsSection layout and accessibility", () => {
   it("offers no button and no link", () => {
     show(REPORT);
 
-    expect(within(section()).queryAllByRole("button")).toHaveLength(0);
+    expect(controlsOf(section())).toHaveLength(0);
     expect(within(section()).queryAllByRole("link")).toHaveLength(0);
     expect(within(section()).queryAllByRole("textbox")).toHaveLength(0);
   });

@@ -618,7 +618,13 @@ describe("CoordinationDetailPage validation signals (RF-05, RN-15, RN-26, RNF-01
     expect(region).toHaveTextContent(sig.reasons.extraction_pending);
     expect(region).toHaveTextContent(sig.reasons.no_period);
     expect(region).toHaveTextContent(sig.reasons.not_registered);
-    expect(region).toHaveTextContent(sig.coordinationNote);
+    // The note only explains, so it opens from the "i" next to the title.
+    await userEvent.click(
+      within(region).getByRole("button", {
+        name: messages.en.common.moreInfo,
+      }),
+    );
+    expect(await screen.findByText(sig.coordinationNote)).toBeInTheDocument();
   });
 
   it("shows no extracted value, date, count or document id of the report (Verdict shown, no extracted values)", async () => {
@@ -635,7 +641,11 @@ describe("CoordinationDetailPage validation signals (RF-05, RN-15, RN-26, RNF-01
     const region = signalsRegion();
     expect(within(region).queryAllByRole("link")).toHaveLength(0);
     expect(region).not.toHaveTextContent(/58|Request \d|earlier request/);
-    expect(within(region).queryAllByRole("button")).toHaveLength(0);
+    expect(
+      within(region).queryAllByRole("button", {
+        name: (name) => name !== messages.en.common.moreInfo,
+      }),
+    ).toHaveLength(0);
   });
 
   it("leaves the answer form and the escalation unchanged with RN-26 present (Answer unaffected)", async () => {
@@ -739,9 +749,14 @@ describe("CoordinationDetailPage validation signals (RF-05, RN-15, RN-26, RNF-01
       name: messages.es.review.signals.title,
     });
     expect(region).toHaveTextContent("Sugerencia: Revisar con cuidado");
-    expect(region).toHaveTextContent(
-      messages.es.review.signals.coordinationNote,
+    await userEvent.click(
+      within(region).getByRole("button", {
+        name: messages.es.common.moreInfo,
+      }),
     );
+    expect(
+      await screen.findByText(messages.es.review.signals.coordinationNote),
+    ).toBeInTheDocument();
   });
 
   it("decides access through the shared helper and projects before rendering", async () => {
@@ -784,7 +799,11 @@ describe("CoordinationDetailPage document type and marks (MD-30, RF-10 c, RNF-01
     expect(read(en.marks.type)).toHaveTextContent("Medical certificate");
     expect(read(en.marks.signature)).toHaveTextContent("No");
     expect(read(en.marks.seal)).toHaveTextContent("Yes");
-    expect(within(region).queryAllByRole("button")).toHaveLength(0);
+    expect(
+      within(region).queryAllByRole("button", {
+        name: (name) => name !== messages.en.common.moreInfo,
+      }),
+    ).toHaveLength(0);
     expect(within(region).queryAllByRole("link")).toHaveLength(0);
     expect(within(region).queryAllByRole("textbox")).toHaveLength(0);
   });

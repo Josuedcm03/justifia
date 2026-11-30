@@ -46,9 +46,7 @@ export function DocumentMarksSection({ marks }: { marks: DocumentMarksList }) {
         <DegradedAlert message={t("marksDegraded")} />
       ) : (
         <>
-          <p className="text-muted-foreground max-w-prose text-sm">
-            {t("marks.note")}
-          </p>
+          <p className="text-muted-foreground text-sm">{t("marks.note")}</p>
           <ul className="flex flex-col gap-6">
             {marks.data.map((item) => (
               <Entry key={item.documentoId} item={item} />

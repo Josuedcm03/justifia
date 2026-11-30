@@ -93,6 +93,16 @@ describe("DocumentDataForm fields (MD-23, RF-14 a, b, d)", () => {
     expect(screen.getAllByRole("textbox")).toHaveLength(2);
   });
 
+  it("opens from a visible outline button with a pencil icon, left aligned", () => {
+    show();
+
+    const trigger = screen.getByRole("button", { name: en.form.open });
+    expect(trigger).toHaveClass("border-primary", "h-11", "justify-start");
+    const icon = trigger.querySelector("svg.lucide-pencil");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("offers text for the name and the issuer, dates for the issue and the rest, and no days input", async () => {
     show();
     const { form } = await openForm();

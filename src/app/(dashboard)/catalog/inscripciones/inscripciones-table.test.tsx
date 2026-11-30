@@ -931,3 +931,52 @@ describe("InscripcionesTable at 360 px (RNF-11)", () => {
     }
   });
 });
+
+describe("InscripcionesTable actions cell and filter bar (final UI audit)", () => {
+  const HREF = "/catalog/inscripciones/assign?estudiante=5&asignatura=31";
+
+  it("writes the status once: the actions cell has no status pill, the state column has", () => {
+    renderTable({ rows: [row({ assignHref: HREF })] });
+
+    const cells = within(bodyRow()).getAllByRole("cell");
+    const actions = cells[5];
+    expect(within(actions).queryByText("Active")).toBeNull();
+    expect(within(actions).queryByText("Inactive")).toBeNull();
+    expect(within(actions).getByRole("link")).toBeVisible();
+    expect(
+      within(actions).getByRole("button", { name: "Deactivate" }),
+    ).toBeVisible();
+    expect(within(cells[4]).getByText("Active")).toBeVisible();
+  });
+
+  it("aligns the two buttons at one size and right-aligns the column", () => {
+    renderTable({ rows: [row({ assignHref: HREF })] });
+
+    const cells = within(bodyRow()).getAllByRole("cell");
+    const link = within(cells[5]).getByRole("link");
+    const button = within(cells[5]).getByRole("button", {
+      name: "Deactivate",
+    });
+    expect(link).toHaveClass("h-11");
+    expect(button).toHaveClass("h-11");
+    expect(cells[5]).toHaveClass("text-right");
+    expect(screen.getAllByRole("columnheader")[5]).toHaveClass("text-right");
+    // The idle toggle is exactly its button: no phantom gap under it.
+    const form = button.closest("form") as HTMLElement;
+    expect(form.className).not.toMatch(/\bgap-/);
+    expect(within(form).getByRole("status").className.split(/\s+/)).toContain(
+      "empty:mt-0",
+    );
+  });
+
+  it("draws the search fields with the shared magnifier and the selects with the shared style", () => {
+    renderTable();
+
+    const search = screen.getByRole("search");
+    expect(search.querySelectorAll("svg.lucide-search")).toHaveLength(3);
+    for (const select of search.querySelectorAll("select")) {
+      expect(select).toHaveClass("h-11", "rounded-lg", "border-input");
+    }
+    expect(search.querySelectorAll("select")).toHaveLength(2);
+  });
+});

@@ -630,10 +630,11 @@ describe("DocentesPage actions column (CM-ACC-1, CM-LST-1: only the secretaria e
 
     await renderPage();
 
-    expect(screen.getByRole("link", { name: en.usersLink })).toHaveAttribute(
-      "href",
-      "/users",
-    );
+    const usersLink = screen.getByRole("link", { name: en.usersLink });
+    expect(usersLink).toHaveAttribute("href", "/users");
+    // A navigation action: the outline variant keeps a visible border, at the
+    // same size as the create buttons of the other lists.
+    expect(usersLink).toHaveClass("h-11", "border-primary");
     const hrefs = screen
       .getAllByRole("link")
       .map((a) => a.getAttribute("href") ?? "");

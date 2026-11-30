@@ -4,9 +4,13 @@ import { useTranslations } from "next-intl";
 import { useId, type FormEvent } from "react";
 
 import { useListNavigation } from "@/components/tables/list-navigation";
+import { SearchInput } from "@/components/tables/search-input";
 import { StatusFilter } from "@/components/tables/status-filter";
+import {
+  ToolbarSelect,
+  type ToolbarSelectOption,
+} from "@/components/tables/toolbar-select";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseQ, type StatusFilterValue } from "@/lib/list-params";
 
@@ -26,8 +30,18 @@ type TableToolbarProps = {
    */
   action: string;
   hidden?: Readonly<Record<string, string>>;
-  /** The href for a submitted term: page 1, everything else kept. */
-  hrefFor: (q: string) => string;
+  /**
+   * The href for a submitted term: page 1, everything else kept. The second
+   * argument carries the values of the extra selects, by field name.
+   */
+  hrefFor: (q: string, fields: Readonly<Record<string, string>>) => string;
+  /** Extra GET filters rendered as selects next to the search. */
+  selects?: readonly {
+    name: string;
+    label: string;
+    value: string;
+    options: readonly ToolbarSelectOption[];
+  }[];
   /** Result count of the current view. */
   total: number;
   /** The status filter, for the lists that define one. */
@@ -56,6 +70,7 @@ export function TableToolbar({
   hrefFor,
   total,
   status,
+  selects = [],
 }: TableToolbarProps) {
   const t = useTranslations("tables");
   const { navigate, pending } = useListNavigation();
@@ -63,9 +78,15 @@ export function TableToolbar({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const raw = new FormData(event.currentTarget).get("q");
+    const data = new FormData(event.currentTarget);
+    const raw = data.get("q");
     const term = parseQ(typeof raw === "string" ? raw : undefined, SEARCH_MAX);
-    navigate(hrefFor(term), "push");
+    const fields: Record<string, string> = {};
+    for (const { name } of selects) {
+      const value = data.get(name);
+      if (typeof value === "string") fields[name] = value;
+    }
+    navigate(hrefFor(term, fields), "push");
   }
 
   return (
@@ -80,7 +101,7 @@ export function TableToolbar({
         role="search"
         aria-label={searchLabel}
         onSubmit={onSubmit}
-        className="flex flex-wrap items-end gap-2"
+        className="flex flex-wrap items-end gap-x-4 gap-y-3"
       >
         {Object.entries(hidden).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={value} />
@@ -89,17 +110,18 @@ export function TableToolbar({
           <Label htmlFor={inputId}>{searchLabel}</Label>
           {/* Uncontrolled and keyed by the URL term, so it follows a new
               term (clear, back button) without a state mirror. */}
-          <Input
+          <SearchInput
             key={q}
             id={inputId}
             name="q"
-            type="search"
             defaultValue={q}
             placeholder={searchPlaceholder}
             maxLength={SEARCH_MAX}
-            className="h-11"
           />
         </div>
+        {selects.map((select) => (
+          <ToolbarSelect key={select.name} {...select} autoSubmit />
+        ))}
         <Button type="submit" size="lg">
           {t("search.submit")}
         </Button>

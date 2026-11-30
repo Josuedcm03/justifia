@@ -635,6 +635,8 @@ describe("AsignaturasPage states (CM-LST-1: Empty states, Database unavailable)"
     expect(screen.queryByRole("table")).toBeNull();
     for (const button of screen.getAllByRole("link", { name: en.newButton })) {
       expect(button).toHaveAttribute("href", `${BASE}/new`);
+      // Every header action shares one size (44px, the touch floor).
+      expect(button).toHaveClass("h-11");
     }
   });
 

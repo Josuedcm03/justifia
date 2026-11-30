@@ -1,5 +1,6 @@
 "use client";
 
+import { Pencil } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { startTransition, useActionState, useId, type ReactNode } from "react";
 
@@ -243,8 +244,9 @@ export function DocumentDataForm({
   return (
     <Collapsible>
       <CollapsibleTrigger
-        className={`${buttonVariants({ variant: "outline", size: "lg" })} w-full sm:w-auto`}
+        className={`${buttonVariants({ variant: "outline", size: "lg" })} w-full justify-start sm:w-auto`}
       >
+        <Pencil aria-hidden="true" />
         {t("form.open")}
       </CollapsibleTrigger>
       <CollapsibleContent>

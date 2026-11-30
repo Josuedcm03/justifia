@@ -8,18 +8,26 @@ import type { RolUsuario } from "@/lib/validations/auth";
 import enMessages from "../../../../i18n/en.json";
 import esMessages from "../../../../i18n/es.json";
 
-const { requireUserMock, getDashboardStatsMock, perms } = vi.hoisted(() => ({
-  requireUserMock: vi.fn(),
-  getDashboardStatsMock: vi.fn(),
-  // `catalogOverride` lets a test flip one sidebar predicate to prove the home
-  // reads the same one.
-  perms: { catalogOverride: null as boolean | null },
-}));
+const { requireUserMock, getDashboardStatsMock, getQueueSummaryMock, perms } =
+  vi.hoisted(() => ({
+    requireUserMock: vi.fn(),
+    getDashboardStatsMock: vi.fn(),
+    getQueueSummaryMock: vi.fn(),
+    // `catalogOverride` lets a test flip one sidebar predicate to prove the home
+    // reads the same one.
+    perms: { catalogOverride: null as boolean | null },
+  }));
 
 vi.mock("@/lib/auth/dal", () => ({ requireUser: requireUserMock }));
 
 vi.mock("@/lib/data/users", () => ({
   getDashboardStats: getDashboardStatsMock,
+}));
+
+// The secretary's counts come from one loader; its own tests prove the wiring
+// and that it writes no audit row.
+vi.mock("@/lib/data/queue-summary", () => ({
+  getQueueSummary: getQueueSummaryMock,
 }));
 
 vi.mock("@/lib/auth/permissions", async (importOriginal) => {
@@ -80,6 +88,13 @@ beforeEach(() => {
     usuariosActivos: 17,
     degraded: false,
   });
+  getQueueSummaryMock.mockReset();
+  getQueueSummaryMock.mockResolvedValue({
+    degraded: false,
+    pendientes: 9,
+    vencidas: 3,
+    porVencer: 2,
+  });
   perms.catalogOverride = null;
 });
 
@@ -94,8 +109,12 @@ async function renderHome(rol: RolUsuario) {
   return render(await DashboardPage());
 }
 
+/** The shortcut cards: the secretary's count cards are not shortcuts. */
 function shortcutHrefs() {
-  return screen.queryAllByRole("link").map((a) => a.getAttribute("href"));
+  return screen
+    .queryAllByRole("link")
+    .filter((a) => !a.hasAttribute("data-count"))
+    .map((a) => a.getAttribute("href"));
 }
 
 // BS-HOME-1 "Home per role" table.
@@ -129,7 +148,8 @@ const HOME_PER_ROLE: readonly (readonly [RolUsuario, string[], boolean])[] = [
       "/users",
       "/parameters",
     ],
-    true,
+    // The secretary's cards count her own queue, not the users.
+    false,
   ],
 ];
 
@@ -175,19 +195,85 @@ describe("DashboardPage (BS-HOME-1)", () => {
     },
   );
 
-  it.each([["administrador"], ["coordinacion"], ["secretaria"]] as const)(
+  it.each([["administrador"], ["coordinacion"]] as const)(
     "performs the stats read once for %s",
     async (rol) => {
       await renderHome(rol);
 
       expect(getDashboardStatsMock).toHaveBeenCalledTimes(1);
+      expect(getQueueSummaryMock).not.toHaveBeenCalled();
     },
   );
+
+  it("reads the queue counts, and not the user stats, for secretaria", async () => {
+    await renderHome("secretaria");
+
+    expect(getQueueSummaryMock).toHaveBeenCalledTimes(1);
+    expect(getQueueSummaryMock).toHaveBeenCalledWith(1, "secretaria");
+    expect(getDashboardStatsMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["estudiante"],
+    ["docente"],
+    ["administrador"],
+    ["coordinacion"],
+  ] as const)("does not read the queue counts for %s", async (rol) => {
+    await renderHome(rol);
+
+    expect(getQueueSummaryMock).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-count]")).toBeNull();
+  });
+
+  it("shows secretaria three equal count cards in the shortcut grid, linking to the filtered queue", async () => {
+    await renderHome("secretaria");
+
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-count]")];
+    expect(cards.map((card) => card.getAttribute("data-count"))).toEqual([
+      "pending",
+      "overdue",
+      "dueSoon",
+    ]);
+    expect(cards.map((card) => card.getAttribute("href"))).toEqual([
+      "/review",
+      "/review?plazo=vencida",
+      "/review?plazo=por_vencer",
+    ]);
+    expect(cards.map((card) => card.textContent)).toEqual([
+      "queueCounts.pending9",
+      "queueCounts.overdue3",
+      "queueCounts.dueSoon2",
+    ]);
+    // The queue page is an audited read: the count cards never prefetch it.
+    for (const card of cards) {
+      expect(card).toHaveAttribute("data-prefetch", "false");
+    }
+    // Same 3-column grid as the shortcut cards, and no user totals.
+    expect(cards[0].parentElement).toHaveClass("grid", "lg:grid-cols-3");
+    expect(cards[0].parentElement).toBe(cards[2].parentElement);
+    expect(screen.queryByText("totalUsers")).not.toBeInTheDocument();
+    expect(screen.queryByText("activeUsers")).not.toBeInTheDocument();
+  });
+
+  it("shows zero counts as zeros, not as a failure", async () => {
+    getQueueSummaryMock.mockResolvedValue({
+      degraded: false,
+      pendientes: 0,
+      vencidas: 0,
+      porVencer: 0,
+    });
+
+    await renderHome("secretaria");
+
+    expect(document.querySelectorAll("[data-count]")).toHaveLength(3);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
 
   it("shows one short sentence, no cards and no links, to a docente", async () => {
     await renderHome("docente");
 
-    expect(screen.getByText("empty")).toBeInTheDocument();
+    expect(screen.getByText("emptyDocente")).toBeInTheDocument();
+    expect(screen.queryByText("empty")).not.toBeInTheDocument();
     expect(screen.queryAllByRole("link")).toHaveLength(0);
   });
 
@@ -309,8 +395,9 @@ describe("DashboardPage (BS-HOME-1)", () => {
     // First link of the page and before the first count card.
     expect(screen.getAllByRole("link")[0]).toBe(featured);
     expect(
-      featured.compareDocumentPosition(screen.getByText("totalUsers")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      featured.compareDocumentPosition(
+        screen.getByText("queueCounts.pending"),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     // It replaces the review card in the grid: /review is offered once.
     expect(shortcutHrefs().filter((href) => href === "/review")).toHaveLength(
@@ -338,6 +425,7 @@ describe("DashboardPage (BS-HOME-1)", () => {
       esMessages.dashboard.subtitle,
       esMessages.dashboard.degraded,
       esMessages.dashboard.empty,
+      esMessages.dashboard.emptyDocente,
       esMessages.dashboard.shortcuts.review,
       esMessages.auth.login.subtitle,
       esMessages.auth.login.isStudent,
@@ -347,6 +435,9 @@ describe("DashboardPage (BS-HOME-1)", () => {
         /backoffice|tu|tienes|Revisa |Accede|Inténtalo|Eres|Regístrate/i,
       );
     }
+    expect(esMessages.dashboard.emptyDocente).toBe(
+      "Los docentes reciben las justificaciones aprobadas por correo institucional. No necesita usar el sistema.",
+    );
     expect(enMessages.dashboard.subtitle).not.toMatch(/backoffice/i);
   });
 
@@ -376,7 +467,7 @@ describe("DashboardPage (BS-HOME-1)", () => {
       });
     });
 
-    it.each([["administrador"], ["coordinacion"], ["secretaria"]] as const)(
+    it.each([["administrador"], ["coordinacion"]] as const)(
       "%s sees the degraded alert and no zeros presented as counts",
       async (rol) => {
         await renderHome(rol);
@@ -396,6 +487,18 @@ describe("DashboardPage (BS-HOME-1)", () => {
         "/catalog/docentes",
         "/users",
       ]);
+    });
+
+    it("shows secretaria the degraded alert, and no zeros, when the queue counts fail", async () => {
+      getQueueSummaryMock.mockResolvedValue({ degraded: true });
+
+      await renderHome("secretaria");
+
+      expect(screen.getByRole("status")).toHaveTextContent("degraded");
+      expect(document.querySelector("[data-count]")).toBeNull();
+      expect(screen.queryByText("0")).not.toBeInTheDocument();
+      // The review card still leads the page beside the alert.
+      expect(document.querySelector("[data-featured]")).not.toBeNull();
     });
 
     it("does not show an alert to a role that never read the stats", async () => {

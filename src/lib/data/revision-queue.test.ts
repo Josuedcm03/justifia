@@ -30,6 +30,7 @@ vi.mock("@/db", () => ({
 import {
   APPROVED_TAB_LIMIT,
   listApprovedRequests,
+  countReviewQueue,
   listCoordinationQueue,
   listReviewQueue,
   reviewQueueQuery,
@@ -58,12 +59,12 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function classRow(solicitudId: number, codigo: string) {
+function classRow(solicitudId: number, codigo: string, nombre = "Matematica") {
   return {
     solicitudId,
     asignaturaId: 10,
     codigo,
-    nombre: "Matematica",
+    nombre,
     numeroGrupo: "A",
     docenteNombre: null,
   };
@@ -273,6 +274,27 @@ describe("listReviewQueue (RF-06, SR-5, SR-6)", () => {
     expect(double.log).toHaveLength(2);
   });
 
+  it("carries the subject names in the order the class reader returns them", async () => {
+    use([
+      { kind: "select", rows: [row({ id: 1 }), row({ id: 2 })] },
+      {
+        kind: "select",
+        rows: [
+          classRow(1, "FIS101", "Fisica"),
+          classRow(1, "MAT101", "Calculo I"),
+          classRow(2, "QUI1", "Quimica"),
+        ],
+      },
+    ]);
+
+    const queue = await listReviewQueue(SCOPE, NOW, CALENDAR, RULES);
+
+    expect(queue.rows.map((r) => r.asignaturaNombres)).toEqual([
+      ["Fisica", "Calculo I"],
+      ["Quimica"],
+    ]);
+  });
+
   it("reports zero classes for a request without class rows", async () => {
     use([
       { kind: "select", rows: [row({ id: 1 })] },
@@ -282,6 +304,7 @@ describe("listReviewQueue (RF-06, SR-5, SR-6)", () => {
     const queue = await listReviewQueue(SCOPE, NOW, CALENDAR, RULES);
 
     expect(queue.rows[0].asignaturas).toBe(0);
+    expect(queue.rows[0].asignaturaNombres).toEqual([]);
   });
 
   it("returns the snapshot identity and never the cause", async () => {
@@ -347,6 +370,69 @@ describe("listReviewQueue (RF-06, SR-5, SR-6)", () => {
 
       expect(queue.calendarLoaded).toBe(true);
     });
+  });
+});
+
+describe("countReviewQueue (home counts, no audit, no personal data)", () => {
+  beforeEach(() => {
+    holder.current = null;
+  });
+
+  it("tallies the pending requests of the scope by RN-08 status", async () => {
+    use([
+      {
+        kind: "select",
+        rows: [
+          // Overdue (Friday), due soon (Monday), on time (Wednesday).
+          row({ id: 1, presentadaEn: new Date("2026-10-09T16:00:00.000Z") }),
+          row({ id: 2, presentadaEn: new Date("2026-10-12T16:00:00.000Z") }),
+          row({ id: 3, presentadaEn: new Date("2026-10-14T16:00:00.000Z") }),
+          row({ id: 4, presentadaEn: new Date("2026-10-14T16:00:00.000Z") }),
+        ],
+      },
+    ]);
+
+    const counts = await countReviewQueue(SCOPE, NOW, CALENDAR, RULES);
+
+    expect(counts).toEqual({ pendientes: 4, vencidas: 1, porVencer: 1 });
+  });
+
+  it("uses the queue query of the scope and reads no classes", async () => {
+    const counted = use([{ kind: "select", rows: [] }]);
+    await countReviewQueue(SCOPE, NOW, CALENDAR, RULES);
+    const shared = use([{ kind: "select", rows: [] }]);
+    await reviewQueueQuery(SCOPE);
+
+    expect(counted.log).toHaveLength(1);
+    expect(render(counted.log[0].where)).toEqual(render(shared.log[0].where));
+  });
+
+  it("honours the stored start and the resubmission like the queue", async () => {
+    use([
+      {
+        kind: "select",
+        rows: [
+          row({
+            presentadaEn: new Date("2026-10-12T16:00:00.000Z"),
+            plazoInicioEn: new Date("2026-10-15T06:00:00.000Z"),
+          }),
+        ],
+      },
+    ]);
+
+    expect(await countReviewQueue(SCOPE, NOW, CALENDAR, RULES)).toEqual({
+      pendientes: 1,
+      vencidas: 0,
+      porVencer: 0,
+    });
+  });
+
+  it("is all zeros for the none scope", async () => {
+    use([{ kind: "select", rows: [] }]);
+
+    expect(
+      await countReviewQueue({ kind: "none" }, NOW, CALENDAR, RULES),
+    ).toEqual({ pendientes: 0, vencidas: 0, porVencer: 0 });
   });
 });
 

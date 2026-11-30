@@ -27,7 +27,8 @@ vi.mock("@/app/(dashboard)/review/[id]/remission-actions", () => ({
 
 import {
   DeadlineBadge,
-  FirstDueBadge,
+  FIRST_DUE_ROW,
+  FirstDueMark,
 } from "@/app/(dashboard)/review/deadline-badge";
 import { DecisionDialog } from "@/app/(dashboard)/review/[id]/decision-dialog";
 import {
@@ -143,40 +144,18 @@ describe("design system: status pills (§2.5, §5 Badge, §7)", () => {
   );
 });
 
-describe("design system: first-due mark (FE-2, §2.5, §5 Badge, §7)", () => {
-  it("draws the mark as a neutral pill with the foreground ink, and always with text", () => {
-    renderIntl(<FirstDueBadge label="Due first" />);
-
-    const pill = screen.getByText("Due first");
-    expect(pill).toHaveClass(
-      "rounded-full",
-      "bg-muted",
-      "text-foreground",
-      "text-xs",
-      "font-semibold",
-      "px-3",
-      "py-1",
-    );
-    // Neutral: it is not a state, so it never takes a warning or alarm tint.
-    expect(pill.className).not.toMatch(/warning|destructive|success/);
+describe("design system: first-due row (FE-2, §2.5, §7)", () => {
+  it("marks the row with a quiet accent bar and tint, never a pill or an alarm colour", () => {
+    expect(FIRST_DUE_ROW).toContain("border-l-4");
+    expect(FIRST_DUE_ROW).toContain("border-l-primary");
+    expect(FIRST_DUE_ROW).toContain("bg-primary/5");
+    expect(FIRST_DUE_ROW).not.toMatch(/warning|destructive|success|rounded/);
   });
 
-  it("is told apart from the muted on-time state by weight and ink, not by colour alone", () => {
-    renderIntl(
-      <>
-        <DeadlineBadge status="en_plazo" label="On time" />
-        <FirstDueBadge label="Due first" />
-      </>,
-    );
+  it("carries the words to assistive technology only, because colour never carries meaning", () => {
+    renderIntl(<FirstDueMark label="Due first" />);
 
-    expect(screen.getByText("On time")).toHaveClass(
-      "font-medium",
-      "text-muted-foreground",
-    );
-    expect(screen.getByText("Due first")).toHaveClass(
-      "font-semibold",
-      "text-foreground",
-    );
+    expect(screen.getByText("Due first")).toHaveClass("sr-only");
   });
 });
 
@@ -212,7 +191,6 @@ describe("design system: cards and sections (§4.1, §5 Card)", () => {
             reenviadaEn: null,
           } as never
         }
-        deadline={null}
       />,
     );
 

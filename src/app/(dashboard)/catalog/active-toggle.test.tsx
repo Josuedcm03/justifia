@@ -415,3 +415,43 @@ describe("ActiveToggle unchangedText (DM-16: a no-op answer in the entity's own 
     expect(region.textContent).not.toContain(OWN.reactivate);
   });
 });
+
+describe("ActiveToggle status pill (showStatus)", () => {
+  function renderWith(showStatus?: boolean) {
+    render(
+      <NextIntlClientProvider
+        locale="en"
+        messages={enMessages}
+        onError={(error) => {
+          throw error;
+        }}
+      >
+        <ActiveToggle
+          action={vi.fn<ActiveToggleAction>(async () => ({
+            kind: "done",
+            activo: false,
+          }))}
+          id={12}
+          recordLabel={RECORD}
+          activo
+          showStatus={showStatus}
+        />
+      </NextIntlClientProvider>,
+    );
+  }
+
+  it("draws the pill by default, so the other screens are unchanged", () => {
+    renderWith();
+
+    expect(screen.getByText(LABELS.en.active)).toBeInTheDocument();
+  });
+
+  it("hides the pill but keeps the button when showStatus is false", () => {
+    renderWith(false);
+
+    expect(screen.queryByText(LABELS.en.active)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: LABELS.en.deactivate }),
+    ).toBeInTheDocument();
+  });
+});

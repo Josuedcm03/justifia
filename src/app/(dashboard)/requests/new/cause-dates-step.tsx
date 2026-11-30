@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState, useTransition } from "react";
+import { type FormEvent, useRef, useState, useTransition } from "react";
 
 import { saveDetailsAction } from "@/app/(dashboard)/requests/new/actions";
 import { FutureStartNotice } from "@/app/(dashboard)/requests/new/dates-recap";
@@ -77,6 +77,16 @@ export function CauseDatesStep({
     inactive ? [{ field: "causa", key: errorKey("causa_inactive") }] : [],
   );
   const [pending, startTransition] = useTransition();
+  const endRef = useRef<HTMLInputElement>(null);
+
+  // A one-day absence is the common case: picking the start fills an empty end
+  // with the same day. The field stays uncontrolled and editable, and a value
+  // the student already typed is never overwritten.
+  function handleStartChange(value: string) {
+    setStart(value);
+    const end = endRef.current;
+    if (value !== "" && end && end.value === "") end.value = value;
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,7 +159,7 @@ export function CauseDatesStep({
               name="fechaInicio"
               type="date"
               defaultValue={initial.fechaInicio ?? ""}
-              onChange={(event) => setStart(event.target.value)}
+              onChange={(event) => handleStartChange(event.target.value)}
               {...invalidProps("fechaInicio", startErrors)}
             />
           </Field>
@@ -164,6 +174,7 @@ export function CauseDatesStep({
               id="fechaFin"
               name="fechaFin"
               type="date"
+              ref={endRef}
               defaultValue={initial.fechaFin ?? ""}
               {...invalidProps("fechaFin", endErrors)}
             />

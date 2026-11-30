@@ -277,6 +277,7 @@ describe("UsersPage", () => {
     expect(buttons.length).toBeGreaterThan(0);
     for (const button of buttons) {
       expect(button).toHaveAttribute("href", "/users/new");
+      expect(button).toHaveClass("h-11");
     }
   });
 

@@ -19,6 +19,7 @@ import {
   DocumentsSection,
   HistorySection,
   RequestSection,
+  RequestSubtitle,
   Section,
   StudentSection,
   SubjectsSection,
@@ -265,10 +266,29 @@ export default async function ReviewDetailPage({
     <div className="flex flex-col gap-8">
       <PageHeader
         title={t("detail.title", { name })}
-        description={t("detail.description", {
-          id: detail.id,
-          date: presented,
-        })}
+        description={
+          <RequestSubtitle
+            text={t("detail.description", { id: detail.id, date: presented })}
+            estado={detail.estado}
+            deadline={
+              due
+                ? {
+                    status: due.status,
+                    label: t(`detail.deadlineInline.${due.status}`, {
+                      date: format.dateTime(
+                        new Date(`${due.deadline}T00:00:00Z`),
+                        { day: "numeric", month: "short", timeZone: "UTC" },
+                      ),
+                    }),
+                    hint:
+                      due.status === "por_vencer"
+                        ? tQueue("deadline.dueSoon", { days: due.alertDays })
+                        : undefined,
+                  }
+                : null
+            }
+          />
+        }
         action={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             {templatesFor ? (
@@ -302,33 +322,7 @@ export default async function ReviewDetailPage({
             retired={detail.documentosRetirados}
           />
         ) : null}
-        <RequestSection
-          detail={detail}
-          deadline={
-            due
-              ? {
-                  status: due.status,
-                  label: tQueue(
-                    {
-                      en_plazo: "deadline.onTime",
-                      por_vencer: "deadline.dueSoon",
-                      vencida: "deadline.overdue",
-                    }[due.status],
-                    { days: due.alertDays },
-                  ),
-                  due: tQueue("deadline.due", {
-                    date: format.dateTime(
-                      new Date(`${due.deadline}T00:00:00Z`),
-                      {
-                        dateStyle: "medium",
-                        timeZone: "UTC",
-                      },
-                    ),
-                  }),
-                }
-              : null
-          }
-        />
+        <RequestSection detail={detail} />
         <EscalationSection escalations={detail.escalamientos} />
         <StudentSection
           student={detail.estudiante}
@@ -386,12 +380,15 @@ export default async function ReviewDetailPage({
           escalations={detail.escalamientos.length}
         />
         {templatesFor ? (
-          <Section id="decision" title={t("detail.sections.decision")}>
-            <p className="text-muted-foreground max-w-prose text-sm">
-              {answer
+          <Section
+            id="decision"
+            title={t("detail.sections.decision")}
+            hint={
+              answer
                 ? t("detail.decisionPanel.descriptionAnswered")
-                : t("detail.decisionPanel.description")}
-            </p>
+                : t("detail.decisionPanel.description")
+            }
+          >
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               {DECISION_ORDER.map((kind) => (
                 <DecisionDialog

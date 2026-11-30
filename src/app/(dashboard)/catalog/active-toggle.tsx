@@ -45,6 +45,10 @@ const IDLE: ActiveToggleState = { kind: "idle" };
  * control, for a wide edit page; `dialog` in a modal alert dialog, for a
  * control inside a table cell, where an inline panel would stretch the row.
  *
+ * `showStatus` (default true) draws the "Active" / "Inactive" pill next to the
+ * button. A table whose state column already says it passes false, so the
+ * status is not written twice in the same row.
+ *
  * `unchangedText` lets an entity say a no-op in its own words, per direction
  * (a deactivation of a record that already is inactive, a reactivation of one
  * that already is active). A direction left out keeps the shared text, so a
@@ -58,6 +62,7 @@ export function ActiveToggle({
   notice,
   confirmIn = "inline",
   unchangedText,
+  showStatus = true,
 }: {
   action: ActiveToggleAction;
   id: number;
@@ -66,6 +71,7 @@ export function ActiveToggle({
   notice?: string;
   confirmIn?: "inline" | "dialog";
   unchangedText?: Partial<Record<Intent, string>>;
+  showStatus?: boolean;
 }) {
   const t = useTranslations("catalog.shared");
   const [state, dispatch, isPending] = useActionState(action, IDLE);
@@ -148,7 +154,7 @@ export function ActiveToggle({
     <form
       ref={formRef}
       method="post"
-      className="flex flex-col gap-4"
+      className="flex flex-col"
       aria-busy={isPending}
       onSubmit={(event) => {
         event.preventDefault();
@@ -159,10 +165,12 @@ export function ActiveToggle({
     >
       <input type="hidden" name="id" value={id} />
       <div className="flex flex-wrap items-center gap-3">
-        <StatusPill
-          active={shownActive}
-          label={t(shownActive ? "status.active" : "status.inactive")}
-        />
+        {showStatus ? (
+          <StatusPill
+            active={shownActive}
+            label={t(shownActive ? "status.active" : "status.inactive")}
+          />
+        ) : null}
         {state.kind !== "gone" && !confirming ? (
           <Button
             ref={openRef}
@@ -233,7 +241,7 @@ export function ActiveToggle({
         <div
           role="group"
           aria-labelledby={titleId}
-          className="border-border bg-card flex flex-col gap-3 rounded-lg border p-4"
+          className="border-border bg-card mt-4 flex flex-col gap-3 rounded-lg border p-4"
         >
           <p id={titleId} className="font-medium break-words">
             {t("toggle.confirmTitle", { record: recordLabel })}
@@ -268,7 +276,8 @@ export function ActiveToggle({
       ) : null}
 
       {/* Mounted from the start so a screen reader announces what changes. */}
-      <div role="status" aria-live="polite">
+      {/* No margin while empty, so an idle control is exactly its button. */}
+      <div role="status" aria-live="polite" className="mt-4 empty:mt-0">
         {outcome ? (
           <p
             className={

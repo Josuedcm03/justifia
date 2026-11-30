@@ -15,9 +15,10 @@ import {
   sortControlId,
   useListNavigation,
 } from "@/components/tables/list-navigation";
+import { SearchInput } from "@/components/tables/search-input";
 import { TablePagination } from "@/components/tables/table-pagination";
+import { ToolbarSelect } from "@/components/tables/toolbar-select";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   catalogListHref,
@@ -87,9 +88,6 @@ const hasFilters = (state: InscripcionesListState) =>
   state.periodo !== CLEARED_FILTERS.periodo ||
   state.status !== CLEARED_FILTERS.status;
 
-const SELECT =
-  "border-input bg-card text-foreground h-11 w-full rounded-lg border px-3 text-sm outline-none focus-visible:border-primary focus-visible:ring-ring/40 focus-visible:ring-3";
-
 /**
  * The filter bar (EA-FILT-1): one plain GET form, so a submit before hydration
  * works and carries the sort and the page size as hidden fields. With
@@ -156,70 +154,54 @@ function FilterBar({
         ))}
         <div className="flex w-full flex-col gap-1.5 sm:w-auto">
           <Label htmlFor={`${id}-q`}>{t("filters.student.label")}</Label>
-          <Input
+          <SearchInput
             id={`${id}-q`}
             name="q"
-            type="search"
             defaultValue={state.q}
             placeholder={t("filters.student.placeholder")}
             maxLength={100}
-            className="h-11"
           />
         </div>
         <div className="flex w-full flex-col gap-1.5 sm:w-auto">
           <Label htmlFor={`${id}-asignatura`}>
             {t("filters.asignatura.label")}
           </Label>
-          <Input
+          <SearchInput
             id={`${id}-asignatura`}
             name="asignatura"
-            type="search"
             defaultValue={state.asignatura}
             placeholder={t("filters.asignatura.placeholder")}
             maxLength={100}
-            className="h-11"
           />
         </div>
         <div className="flex w-full flex-col gap-1.5 sm:w-28">
           <Label htmlFor={`${id}-grupo`}>{t("filters.grupo.label")}</Label>
-          <Input
+          <SearchInput
             id={`${id}-grupo`}
             name="grupo"
-            type="search"
             defaultValue={state.grupo}
             placeholder={t("filters.grupo.placeholder")}
             maxLength={12}
-            className="h-11"
           />
         </div>
-        <div className="flex w-full flex-col gap-1.5 sm:w-auto">
-          <Label htmlFor={`${id}-periodo`}>{t("filters.periodo.label")}</Label>
-          <select
-            id={`${id}-periodo`}
-            name="periodo"
-            defaultValue={state.periodo}
-            className={SELECT}
-          >
-            <option value="">{t("filters.periodo.latest")}</option>
-            {periods.map((periodo) => (
-              <option key={periodo} value={periodo}>
-                {periodo}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex w-full flex-col gap-1.5 sm:w-auto">
-          <Label htmlFor={`${id}-status`}>{t("filters.status.label")}</Label>
-          <select
-            id={`${id}-status`}
-            name="status"
-            defaultValue={state.status}
-            className={SELECT}
-          >
-            <option value="active">{t("filters.status.active")}</option>
-            <option value="inactive">{t("filters.status.inactive")}</option>
-          </select>
-        </div>
+        <ToolbarSelect
+          name="periodo"
+          label={t("filters.periodo.label")}
+          value={state.periodo}
+          options={[
+            { value: "", label: t("filters.periodo.latest") },
+            ...periods.map((periodo) => ({ value: periodo, label: periodo })),
+          ]}
+        />
+        <ToolbarSelect
+          name="status"
+          label={t("filters.status.label")}
+          value={state.status}
+          options={[
+            { value: "active", label: t("filters.status.active") },
+            { value: "inactive", label: t("filters.status.inactive") },
+          ]}
+        />
         <Button type="submit" size="lg" className="w-full sm:w-auto">
           {t("filters.apply")}
         </Button>
@@ -276,6 +258,8 @@ function RowToggle({ row }: { row: InscripcionRow }) {
       activo={row.activo}
       // In a table cell an inline panel would stretch the row; use a modal.
       confirmIn="dialog"
+      // The state column already says "Activo"; do not repeat it in the cell.
+      showStatus={false}
       notice={
         row.requestCount > 0
           ? `${t("toggle.requests", { count: row.requestCount })} ${retention}`
@@ -395,12 +379,15 @@ function InscripcionesList({
       {
         id: "actions",
         header: t("columns.actions"),
+        // Right-aligned like the action column of every other table; the
+        // status is already in the state column, so the toggle shows no pill.
         cell: ({ row }) => (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <RowLink row={row.original} />
             <RowToggle row={row.original} />
           </div>
         ),
+        meta: { align: "end" },
       },
     ],
     [t],

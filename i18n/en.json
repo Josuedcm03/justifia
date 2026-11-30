@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "Justifia Backoffice",
+    "appName": "Justifia",
     "search": "Search",
     "save": "Save",
     "cancel": "Cancel",
@@ -9,7 +9,8 @@
     "hidePassword": "Hide password",
     "tagline": "Your academic absence requests, all in one place.",
     "institution": "Universidad Americana - UAM",
-    "privacyNotice": "Privacy notice"
+    "privacyNotice": "Privacy notice",
+    "moreInfo": "More information"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -55,8 +56,14 @@
     "subtitle": "Where your work in Justifia starts",
     "totalUsers": "Total users",
     "activeUsers": "Active users",
+    "queueCounts": {
+      "pending": "Awaiting review",
+      "overdue": "Remission deadline passed",
+      "dueSoon": "Remission deadline due soon"
+    },
     "degraded": "The figures could not be loaded. Try again later.",
     "empty": "You have no dashboard shortcuts for now.",
+    "emptyDocente": "Teachers receive approved justifications by institutional email. You do not need to use the system.",
     "shortcuts": {
       "myRequests": "Check the status of your justification requests.",
       "newRequest": "Submit a new justification request.",
@@ -1322,6 +1329,9 @@
         "dueSoon": "{days, plural, =0 {Due today} one {Due within # business day} other {Due within # business days}}",
         "overdue": "Overdue",
         "due": "Due {date}",
+        "onTimeOn": "Due {date}",
+        "dueSoonOn": "Due soon · {date}",
+        "overdueOn": "Overdue · {date}",
         "paused": "Deadline paused"
       },
       "review": "Review",
@@ -1340,11 +1350,25 @@
       },
       "search": {
         "label": "Search requests",
-        "placeholder": "Name, CIF or career"
+        "placeholder": "Name or CIF"
+      },
+      "filters": {
+        "career": {
+          "label": "Career",
+          "all": "All"
+        },
+        "deadline": {
+          "label": "Deadline",
+          "all": "All",
+          "vencida": "Overdue",
+          "por_vencer": "Due soon",
+          "en_plazo": "On time"
+        }
       },
       "noResults": {
         "title": "No results for “{q}”",
-        "hint": "Try another name, CIF or career.",
+        "titleFiltered": "No results with these filters",
+        "hint": "Try another name or CIF, or change the filters.",
         "clear": "Clear search"
       }
     },
@@ -1528,7 +1552,7 @@
     "detail": {
       "title": "Request from {name}",
       "unnamed": "Unnamed student",
-      "description": "Request {id}, presented {date}.",
+      "description": "Request {id}, presented {date}",
       "back": "Back to the queue",
       "notSet": "Not set",
       "states": {
@@ -1537,6 +1561,11 @@
         "aprobada": "Approved",
         "rechazada": "Rejected",
         "en_revision_coordinacion": "In coordination review"
+      },
+      "deadlineInline": {
+        "en_plazo": "On time ({date})",
+        "por_vencer": "Due soon ({date})",
+        "vencida": "Overdue ({date})"
       },
       "changes": {
         "title": "Changes since the return",
@@ -1569,17 +1598,15 @@
         "period": "Absence dates",
         "presented": "Presented",
         "resubmitted": "Resubmitted",
-        "deadline": "Deadline",
         "name": "Name",
         "cif": "CIF",
         "career": "Career",
-        "email": "Email",
-        "consent": "Consent"
+        "email": "Email"
       },
       "period": "{start} to {end}",
       "consent": {
-        "recorded": "Version {version}, {date}",
-        "notRecorded": "Not recorded (presented before consent existed)"
+        "line": "Consent: version {version}, {date}",
+        "lineNotRecorded": "Consent: not recorded (presented before consent existed)"
       },
       "subject": {
         "group": "Group {number}",

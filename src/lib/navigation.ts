@@ -150,8 +150,8 @@ export const NAV_ITEMS = [
 export const NAV_CONTEXT_ONLY = [{ key: "profile", href: "/profile" }] as const;
 
 // Entries that are not offered as dashboard shortcuts: the dashboard is where
-// the shortcuts live, and the settings route does not exist (D7 freezes the
-// sidebar entry, not a second dead link).
+// the shortcuts live, and the settings route only redirects to the profile (D7
+// freezes the sidebar entry, not a second link to the same place).
 const NOT_A_SHORTCUT: readonly string[] = ["dashboard", "settings"];
 
 export type NavTrail = {
