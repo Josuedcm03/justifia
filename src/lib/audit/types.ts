@@ -148,6 +148,15 @@ type UserChangedPayload = CatalogRecordPayload<AuditableUserField> & {
   rol: RolUsuario;
 };
 
+/** The payload of `usuario.creado` (RNF-06 a). It is the only user payload
+ *  that admits the origin `registro`: the self-registration of a student
+ *  (register-audit, D3). Field names only, like every user payload. */
+type UserCreatedPayload = {
+  /** FIELD NAMES ONLY, never values (RNF-05). */
+  campos: readonly AuditableUserField[];
+  rol: RolUsuario;
+} & AccountCreationOrigin;
+
 /**
  * Counts and the consent version code: no cause, dates or student data
  * (RNF-02, RN-02), and neither the consent text nor its instant (RC-7).
@@ -381,6 +390,12 @@ export type AuditableGrupoField = (typeof AUDITABLE_GRUPO_FIELDS)[number];
 export type AuditOrigin =
   { origen: "manual" } | { origen: "importacion"; importacionSha256: string };
 
+/** The origins of an account creation: those of every other write, plus the
+ *  self-registration at `/register`. It is wider than `AuditOrigin` on purpose:
+ *  only `usuario.creado` may claim `registro`, so no catalog or other user event
+ *  can (register-audit, D3). */
+export type AccountCreationOrigin = AuditOrigin | { origen: "registro" };
+
 type CatalogRecordPayload<F extends string> = {
   /** FIELD NAMES ONLY — never values (RNF-05). */
   campos: readonly F[];
@@ -420,11 +435,14 @@ export type AuditEvent =
       datos: ImportAppliedPayload;
     }
   | {
+      accion: "usuario.creado";
+      entidadTipo: "Usuario";
+      entidadId: number;
+      datos: UserCreatedPayload;
+    }
+  | {
       accion:
-        | "usuario.creado"
-        | "usuario.actualizado"
-        | "usuario.desactivado"
-        | "usuario.reactivado";
+        "usuario.actualizado" | "usuario.desactivado" | "usuario.reactivado";
       entidadTipo: "Usuario";
       entidadId: number;
       datos: UserChangedPayload;
