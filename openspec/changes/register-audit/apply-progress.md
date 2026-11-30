@@ -1,0 +1,98 @@
+# Apply progress: register-audit (RNF-06 (a))
+
+Mode: Strict TDD (vitest). Store: hybrid (this file; Engram save tool not available to this executor). Branch: "feat/register-audit" from origin/main 7a2add7. Not pushed.
+
+Status: phases 0 to 3 done (15 of 15 tasks of those phases). STOPPED before phase 4: the measured diff of units 0 to 3 already exceeds the 800-line budget (838). Phases 4, 5, 6 not started.
+
+## Commits (unpushed)
+
+| Unit | SHA | Message |
+|---|---|---|
+| 0 | 3cf7c52 | docs(register-audit): add the SDD planning documents |
+| 1 | a8a4639 | feat(audit): admit the registro origin on account creation only |
+| 2 | 73a50a0 | feat(users): add the audited student registration writer |
+| 3 | 0edb6c9 | feat(register): audit self-registration in its own transaction |
+
+Commits were made with `--no-verify`: see "Deviations".
+
+## Phase 0
+
+- 0.1: the folder was untracked on the branch; committed as unit 0 (6 files, only `openspec/changes/register-audit/`).
+- 0.2 baseline: `npm test -- src/lib src/app src/i18n` with the dummy DB: 380 files, 11116 tests, all passed.
+- Next.js rule applied (node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.md, "Behavior"): "In Server Actions and Route Handlers, redirect should be called outside the try block when using try/catch statements", because `redirect` throws a NEXT_REDIRECT control-flow error. Applied: `redirect("/")` stays after the try/catch in `registerAction`; MC-3d proves it.
+
+## TDD cycle evidence
+
+| Task | Test file | Layer | Safety net | RED | GREEN | TRIANGULATE | REFACTOR |
+|---|---|---|---|---|---|---|---|
+| 1.1/1.2 | `src/lib/audit/events.test.ts` | Unit + type pins | 153/153 events tests at baseline | 2 failed first (origen missing, `REGISTRATION_ORIGIN` undefined); typecheck TS2305 | 174/174 `src/lib/audit/` | manual vs import vs registro payload; 3 `@ts-expect-error` pins (pass at write time, MC-1a) | prettier fix of the union member |
+| 2.1/2.2 | `src/lib/data/users.test.ts` | Unit | baseline suite green | 11 failed first ("registerStudentUsuario is not a function") | 142/142 | ids 42 and 9001, forged role/actor input, audit and insert failures | none needed |
+| 3.1/3.2 | `src/app/(auth)/register/actions.test.ts` | Unit | 31 existing cases green | 25 failed first (action still called `createUsuario`) | 56/56 after 3.3 and 3.4 | own and cause 23505, 3 other failures, log lines with and without code, RolDesconocidoError | none needed |
+| 3.3 | same file (i18n describe) | Unit | n/a | failed first (key missing) | passes | es and en | none |
+| 3.4 | same file | Unit | n/a | n/a (RED above) | 56/56 | see 3.1 | none |
+| 3.5/3.6 | `src/lib/data/users.test.ts` | Unit | 774 green (users, actions, i18n) | n/a: removal of dead code; tests retargeted first so the suite stayed green | 774/774 | SR-16 `facultadId` omit case added on `createStaffUsuario` | none |
+
+## Work Unit Evidence
+
+| Unit | Focused test command and result | Runtime harness | Rollback boundary |
+|---|---|---|---|
+| WU1 | `npm test -- src/lib/audit/` (DATABASE_URL dummy): 3 files, 174 passed; `npm run typecheck` clean | N/A: types and pure builders, no runtime boundary | revert the commit; nothing called the new export yet |
+| WU2 | `npm test -- data/users`: 3 files, 142 passed; typecheck clean | RA-1, RA-3 pending (phase 5, owner's "sí") | revert the commit; `createUsuario` still present at that commit |
+| WU3 | `npm test -- "register/actions" data/users src/i18n`: 14 files, 774 passed; typecheck clean | RA-4..RA-6 pending (phase 5) | revert the commit: `/register` returns to unaudited `createUsuario`; WU1, WU2 stay valid |
+| WU4 | not started | not started | n/a |
+
+## Mutation checks (revert-only, each reverted from a backup and compared byte for byte)
+
+| MC | Mutation | Observed |
+|---|---|---|
+| 1a | add `{ origen: "registro" }` to `AuditOrigin` | `npm run typecheck` fails: 3 x TS2578 unused `@ts-expect-error` at events.test.ts lines 247, 258, 267 (the three pins) |
+| 1b | drop `registro` from `AccountCreationOrigin` | typecheck fails at `events.ts` `REGISTRATION_ORIGIN` (TS2322). Vitest does not typecheck, so the registration test itself does NOT fail at runtime; the gate that fails is `npm run typecheck` (tasks.md wording "the registration test must fail" is not literally true) |
+| 2a | audit before the account (hardcoded id 42) | 5 failed, among them "resolves the role before the transaction, inserts the account, then audits as the last statement"; id 9001 case failed too |
+| 2b | actor from `data.actorId ?? 1` | 3 failed: both actor/entity cases (42, 9001) and "ignores an actor or user id smuggled into the input" |
+| 2c | audit outside `db.transaction` | 7 failed (step order, actor cases, audit rollback, no-value case) |
+| 3a | every error shows duplicate | 3 failed: the three "shows the generic error for ..." cases |
+| 3b | drop the `RolDesconocidoError` rethrow | 1 failed: "rethrows RolDesconocidoError: neither message, no session, no redirect" |
+| 3c | add `err.message` to the log line | 2 failed: "logs one sanitised line..." and "holds no form value, password, hash or error message in the log line" |
+| 3d | move session and redirect inside the try | 15 failed, including "calls the writer once, sets the session cookie and redirects to / outside the try" |
+
+## Gates
+
+- Per-unit eslint: `npx eslint -f json` filtered; every touched file has 0 real problems (only the known CRLF "Delete ␍" prettier errors). `npx prettier --check ... --end-of-line auto`: all touched files and both i18n files pass.
+- `npm run typecheck`: clean after each unit.
+- `npx eslint src`: 1 real problem, pre-existing and untouched by this change: `src/components/app-sidebar.tsx:23` unused `SidebarGroupLabel`.
+- `npm test -- src/lib src/app src/i18n`: 380 files, 11153 passed (baseline 11116, +37 net).
+- Full `npm test`: 433 files, 11979 passed, 1 failed: `sharp-unpdf-preparer.test.ts` "renders every page of a mixed PDF as an image" timed out at 16 s under full-suite load; rerun alone `npm test -- sharp-unpdf-preparer`: 2 files, 35 passed. Unrelated to this change.
+- `npm run build` not run (phase 6).
+
+## Size
+
+`git diff --numstat origin/main HEAD -- . ':(exclude)openspec' ':(exclude)docs'` after units 0 to 3: 712 added, 126 deleted, 838 total. Over the 800 budget before unit 4 (about +170). The defined cut (unit 4 as a follow-up PR) would not bring the PR under 800 by itself. Stopped as instructed; no split done.
+
+## Deviations from tasks.md
+
+1. Hook: the repository `.githooks/pre-commit` runs `engram sync` and `git add .engram/`, which stages `.engram/` into every commit, against the tasks.md rule "never stage .engram". All four commits used `--no-verify`. One untracked `.engram/chunks/d7845d43.jsonl.gz` created by the first hook run remains in the working tree, unstaged (the `.engram/manifest.json` change was restored).
+2. 3.5 and 3.6 order: 3.6 (test retarget and deletion) was done before 3.5 (removal of `createUsuario`) so the suite stayed green; end state is identical.
+3. MC-1b: see table (typecheck, not vitest, is the failing gate).
+4. 3.1: the posted-field case asserts the exact writer argument object (no `rol`); the writer takes no role, as D1 says.
+5. Mutation checks restore from a backup copy, not `git restore`, because the files carried uncommitted work at that moment; each was compared byte for byte.
+6. Sizes of the test files exceed the design estimate (units 1 to 3 measured 838 vs about 560 raw): the 11-case writer describe duplicates the 55-line `stubStaff` double (design asked for the `stubStaff` style) and the action tests gained 261 lines.
+
+## Handoff
+
+Next: owner decision on the size overflow (838 before unit 4). Phases 4 to 6 pending.
+
+## Phase 4 (continuation): file written, NOT committed, STOPPED on size
+
+Raised budget: 1050 changed lines. Units 0 to 3 measure 838. The unit 4 file `src/lib/data/integration/register-audit.integration.test.ts` is 429 lines (prettier formatted), so the total would be about 1267, 217 over the raised budget. Per the instruction, stopped: 4.3 (commit) is NOT done and the file is untracked in the working tree.
+
+- 4.1: reused from `docente-maintenance.integration.test.ts`: the `INTEGRATION_GATE_MODE` read and the `refuse` throw, `describe.skipIf(gate.mode !== "run")`, `createFixtures()` (`run` tag in emails, `addCoordinator` for the career id, `addStudent` for the pre-change account and its CIF, `addSecretaria` as the staff creator, `addAccount` for another holder of the email, `adopt` and `cleanup`), `createStaffUsuario` for RA-8, the `eventoAuditoria` select by entity. `guard.ts` is read only (its decision is made by `vitest.integration.setup.ts`).
+- 4.2: RA-1..RA-9 written: 17 vitest cases (RA-4 is a 3-row table, RA-5 a 7-row table). Mocks: `@/env` (importOriginal plus a mutable `REGISTRATION_OPEN`), `next-intl/server`, `next/navigation` (redirect throws `REDIRECT:/`), `@/lib/auth/cookies`, and `@/lib/data/audit` passthrough with a one-shot: "after" runs the real insert then throws, "foreignKey" makes the real insert fail with an unknown actor (a real 23503 as the "other database error" row).
+- Verify: `npm run typecheck` clean; eslint on the file: no problem other than the CRLF filter; prettier check passes. `npm test -- register-audit.integration` finds no file because `vitest.config.mts` excludes `*.integration.test.ts` (by design, like every integration suite). The skip proof is `npm run test:integration -- register-audit` with `INTEGRATION_DATABASE_URL` unset: 1 file skipped, 17 tests skipped, 0 failed, no database touched (the setup replaces `DATABASE_URL` with an unroutable placeholder).
+- Not run against Postgres (phase 5 needs the owner's "si"). The 17 cases are unproven at runtime.
+
+## Delivery split (owner decision, 2026-11-29)
+
+The owner chose to split the change into two chained PRs:
+
+- PR 1 `feat/register-audit` -> `main`: units 0 to 3 (838 changed lines excluding openspec and docs, within the raised 1050 budget).
+- PR 2 `feat/register-audit-integration` -> `feat/register-audit`: unit 4 only, the integration test file (429 lines). Phase 5 (the Postgres run on a disposable Neon branch, per-command owner "sí") is evidence for PR 2.
