@@ -106,3 +106,31 @@ The owner chose to split the change into two chained PRs:
 - 5.3: the PG-only mutation checks are NOT run; each needs its own owner "sí".
 - 5.4: residue. The self-registered test students, the fixture carreras and their audit rows stay on `it-register-audit` (append-only; each student is its own actor). The extra account from the failed first run is there too. The owner decides if and when the branch is deleted.
 - 5.3, partial (owner "sí", 2026-11-29): only MC-PG-a was run, by owner decision. MC-PG-b and MC-PG-c are covered by the unit mutation checks MC-2b and MC-3a. MC-PG-a commits the account insert in its own transaction and writes the audit row in a second one. On `it-register-audit` it gave 3 failed and 14 passed: RA-3 and the two failure rows of RA-4 ("a failed audit insert", "another database error"). This proves the integration test detects a non-atomic signup. `src/lib/data/users.ts` was restored from a backup, and `git diff` was empty afterwards. The residue is one more orphan account on the disposable branch.
+
+## Phase 6: change gates (2026-11-29, on the head of `feat/register-audit-integration`)
+
+- `npm test`: 433 files, 11980 of 11980 tests passed.
+- `npm run typecheck`: clean.
+- `npx eslint src` (CRLF "Delete ␍" filtered): 1 warning, already on main (`src/components/app-sidebar.tsx:23`, unused `SidebarGroupLabel`). Nothing comes from this change.
+- `npm run build` with a dummy `DATABASE_URL`: passed.
+- Size, excluding openspec and docs: PR 1 is 846 changed lines (838 of code and tests plus 8 of `.engram/manifest.json`). PR 2 is 445 (the integration test plus `.engram`). The raised budget is 1050.
+- Protected files: none in `git diff --name-only origin/main HEAD`.
+- Roadmap (6.2): row 21 `register-audit` | RNF-06 (a) | Josué | No | en curso, in `fc230d6` on PR 1. The prettier difference count of `docs/roadmap.md` went from 42 to 44 lines: the table is already misaligned on main, the file already failed, and only the new row adds a pair. If PR #197 merges first, its `report-recurrence` row (also numbered 20) forces a renumber: `report-recurrence` 21, `register-audit` 22.
+- Rebase: PR 2 was rebased onto PR 1 after the roadmap commit. The integration test commit `de91927` became `df55921` with an identical file, so the Postgres evidence of phase 5 applies to it.
+
+## Handoff for Armando
+
+- **Requirement:** RNF-06 (a). Self-registration (`/register`) now writes exactly one `usuario.creado` row in the same transaction as the account. The student is the actor, `origen` is `registro`, and the payload holds field names only. Specs: audit-log "Audit record content", auth-entry-access AEA-5 to AEA-7, staff-account-creation SAC-AUD-1.
+- **PRs:**
+  - PR 1 `feat/register-audit` to `main`: `3cf7c52`, `a8a4639`, `73a50a0`, `0edb6c9`, `3e08b5b`, `fc230d6`.
+  - PR 2 `feat/register-audit-integration` to `feat/register-audit`: `df55921` plus the evidence commits.
+  - No migration, no new dependency, no environment variable.
+- **Gates:** see Phase 6 above.
+- **Integration evidence:**
+  - Postgres run on the disposable Neon branch `it-register-audit`: 17 of 17 tests passed (RA-1 to RA-9).
+  - The mutation check MC-PG-a (audit outside the transaction) made RA-3 and RA-4 fail as expected.
+- **Findings:**
+  1. `/users/new` still shows "duplicate" when its own audit insert fails. Out of scope (decision Q1); a candidate follow-up.
+  2. Students registered before this change have no `usuario.creado` row. Accepted gap (Q3); no backfill.
+  3. A CIF typed with hyphens or spaces is stored without them (`normalizeCif`). A CIF stored with a hyphen through another path, such as a test fixture, does not collide with the same digits typed in the form. This is pre-existing behaviour, found while fixing RA-4. It is not a product change.
+- **Production:** registration stays closed (`REGISTRATION_OPEN` is not "true"). The change only takes effect where the switch is on.
