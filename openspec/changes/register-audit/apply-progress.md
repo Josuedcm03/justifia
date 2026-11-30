@@ -96,3 +96,12 @@ The owner chose to split the change into two chained PRs:
 
 - PR 1 `feat/register-audit` -> `main`: units 0 to 3 (838 changed lines excluding openspec and docs, within the raised 1050 budget).
 - PR 2 `feat/register-audit-integration` -> `feat/register-audit`: unit 4 only, the integration test file (429 lines). Phase 5 (the Postgres run on a disposable Neon branch, per-command owner "sí") is evidence for PR 2.
+
+## Phase 5: Postgres run (2026-11-29, owner "sí")
+
+- 4.3: unit 4 committed on `feat/register-audit-integration` as `de91927` (only the test file).
+- 5.1: disposable Neon branch `it-register-audit` (`br-winter-hall-ayxnugpo`), forked from the default branch of project `damp-recipe-21839554`. `INTEGRATION_DATABASE_URL` and `INTEGRATION_ALLOW_WRITES=1` were set in the command environment only, never in `.env`.
+- 5.2, first run: 16 of 17 passed. RA-4 "a duplicate CIF" failed because the signup succeeded. Cause: a TEST defect, not a product defect. The fixture CIF is `IT<hex>-<n>` (with a hyphen) and the form normalizes a CIF by stripping hyphens (`normalizeCif`), so the posted value never matched the stored one and `Usuario_Cif_unique` correctly did not fire. Fix: the case now registers a holder through the action first and reuses its stored, already normalized CIF.
+- 5.2, second run on `de91927`: `npm run test:integration -- register-audit` gave 1 file passed and 17 of 17 tests passed (RA-1 to RA-9), in 31.9 s. Typecheck, eslint (CRLF filtered) and prettier were clean on the file.
+- 5.3: the PG-only mutation checks are NOT run; each needs its own owner "sí".
+- 5.4: residue. The self-registered test students, the fixture carreras and their audit rows stay on `it-register-audit` (append-only; each student is its own actor). The extra account from the failed first run is there too. The owner decides if and when the branch is deleted.
