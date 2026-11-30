@@ -24,7 +24,7 @@ import { EscalateDialog } from "@/app/(dashboard)/review/[id]/escalate-dialog";
 import { EscalationSection } from "@/app/(dashboard)/review/[id]/escalation-section";
 import { ApprovedTab } from "@/app/(dashboard)/review/approved-tab";
 import { CoordinationTab } from "@/app/(dashboard)/review/coordination-tab";
-import { FirstDueBadge } from "@/app/(dashboard)/review/deadline-badge";
+import { FIRST_DUE_ROW } from "@/app/(dashboard)/review/deadline-badge";
 import { ReviewTabs } from "@/app/(dashboard)/review/review-tabs";
 
 const VIEWPORT = 360;
@@ -130,12 +130,10 @@ describe.each([
   ],
   ["the answer banner", () => <AnswerBanner answer={ANSWER} />],
   [
-    "the first-due mark in a queue card",
+    "the first-due highlight in a queue card",
     () => (
       <ul>
-        <li>
-          <FirstDueBadge label="Vence primero" />
-        </li>
+        <li className={FIRST_DUE_ROW}>Vence primero</li>
       </ul>
     ),
   ],

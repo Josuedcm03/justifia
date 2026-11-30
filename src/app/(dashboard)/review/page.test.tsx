@@ -74,6 +74,7 @@ function row(overrides: Partial<Record<string, unknown>> = {}) {
     estudianteCif: "2021-0042",
     estudianteCarrera: "Ingenieria de Sistemas",
     asignaturas: 3,
+    asignaturaNombres: ["Calculo I", "Fisica", "Quimica"],
     clockStart: new Date("2026-10-08T15:00:00Z"),
     reenviada: false,
     deadline: "2026-10-12",
@@ -222,6 +223,7 @@ describe("ReviewQueuePage list (RF-06)", () => {
           estudianteCif: "2022-0100",
           estudianteCarrera: "Derecho",
           asignaturas: 1,
+          asignaturaNombres: ["Quimica"],
         }),
       ],
       calendarLoaded: true,
@@ -247,10 +249,24 @@ describe("ReviewQueuePage list (RF-06)", () => {
     expect(rows[0]).toHaveTextContent("Ana Lopez");
     expect(rows[0]).toHaveTextContent("2021-0042");
     expect(rows[0]).toHaveTextContent("Ingenieria de Sistemas");
-    expect(rows[0]).toHaveTextContent("3 subjects");
+    // The first subject and the rest as "+N"; the full list is for screen
+    // readers and the hover tooltip.
+    expect(rows[0]).toHaveTextContent("Calculo I +2");
+    expect(rows[0]).toHaveTextContent("Calculo I, Fisica, Quimica");
     expect(rows[1]).toHaveTextContent("Luis Mora");
-    expect(rows[1]).toHaveTextContent("1 subject");
-    expect(rows[1]).not.toHaveTextContent("1 subjects");
+    expect(rows[1]).toHaveTextContent("Quimica");
+    expect(rows[1]).not.toHaveTextContent("+");
+  });
+
+  it("shows the number of subjects as 0 when the request has no class rows", async () => {
+    queueMock.mockResolvedValue({
+      rows: [row({ asignaturas: 0, asignaturaNombres: [] })],
+      calendarLoaded: true,
+    });
+
+    await renderPage();
+
+    expect(screen.getByRole("table")).toHaveTextContent("0 subjects");
   });
 
   it("repeats every row as a stacked card for narrow screens", async () => {
@@ -260,7 +276,9 @@ describe("ReviewQueuePage list (RF-06)", () => {
     const card = within(list).getAllByRole("listitem")[0];
     expect(card).toHaveTextContent("Ana Lopez");
     expect(card).toHaveTextContent("2021-0042");
-    expect(card).toHaveTextContent(en.deadline.onTime);
+    // Cards have no hover, so they list every subject.
+    expect(card).toHaveTextContent("Calculo I, Fisica, Quimica");
+    expect(card).toHaveTextContent("Due Oct 12");
     expect(
       within(card).getByRole("link", { name: "Review request from Ana Lopez" }),
     ).toHaveAttribute("href", "/review/12");
@@ -314,7 +332,8 @@ describe("ReviewQueuePage list (RF-06)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       messages.es.review.queue.title,
     );
-    expect(screen.getAllByText("3 asignaturas").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Calculo I/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Vence 12 oct/).length).toBeGreaterThan(0);
   });
 });
 
@@ -350,13 +369,146 @@ describe("ReviewQueuePage search", () => {
       screen.getByRole("link", { name: en.noResults.clear }),
     ).toHaveAttribute("href", "/review");
   });
+
+  it("searches the name and the CIF only, not the career", async () => {
+    await renderPage({ q: "ingenieria" });
+
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("No results for “ingenieria”")).toBeInTheDocument();
+  });
+
+  it("keeps the toolbar inside the same frame as the table", async () => {
+    await renderPage();
+
+    const search = screen.getByRole("search", { name: en.search.label });
+    const table = screen.getByRole("table");
+    const frame = search.closest("div.md\\:overflow-hidden");
+    expect(frame).not.toBeNull();
+    expect(frame).toContainElement(table);
+  });
+});
+
+describe("ReviewQueuePage career and deadline filters", () => {
+  const rows = () => [
+    row({ id: 1, status: "vencida" }),
+    row({
+      id: 2,
+      estudianteNombre: "Luis Ruiz",
+      estudianteCif: "2021-0099",
+      estudianteCarrera: "Derecho",
+      status: "por_vencer",
+    }),
+    row({
+      id: 3,
+      estudianteNombre: "Rosa Mena",
+      estudianteCif: "2021-0100",
+      estudianteCarrera: "Derecho",
+      status: "en_plazo",
+    }),
+  ];
+
+  beforeEach(() => {
+    queueMock.mockResolvedValue({ rows: rows(), calendarLoaded: true });
+  });
+
+  const tableRows = () =>
+    within(screen.getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .map((tr) => tr.textContent ?? "");
+
+  it("offers every career present once, plus All, and the four deadline choices", async () => {
+    await renderPage();
+
+    const career = screen.getByLabelText(en.filters.career.label);
+    expect(
+      within(career)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([en.filters.career.all, "Derecho", "Ingenieria de Sistemas"]);
+    const deadline = screen.getByLabelText(en.filters.deadline.label);
+    expect(
+      within(deadline)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([
+      en.filters.deadline.all,
+      en.filters.deadline.vencida,
+      en.filters.deadline.por_vencer,
+      en.filters.deadline.en_plazo,
+    ]);
+  });
+
+  it("filters by career and marks the choice in the select", async () => {
+    await renderPage({ carrera: "Derecho" });
+
+    expect(tableRows()).toHaveLength(2);
+    expect(tableRows().join(" ")).not.toContain("Ana Lopez");
+    expect(screen.getByLabelText(en.filters.career.label)).toHaveValue(
+      "Derecho",
+    );
+  });
+
+  it("ignores a career no row has", async () => {
+    await renderPage({ carrera: "Astrologia" });
+
+    expect(tableRows()).toHaveLength(3);
+    expect(screen.getByLabelText(en.filters.career.label)).toHaveValue("");
+  });
+
+  it.each([
+    ["vencida", "Ana Lopez"],
+    ["por_vencer", "Luis Ruiz"],
+    ["en_plazo", "Rosa Mena"],
+  ] as const)("filters by the %s deadline", async (plazo, name) => {
+    await renderPage({ plazo });
+
+    expect(tableRows()).toHaveLength(1);
+    expect(tableRows()[0]).toContain(name);
+    expect(screen.getByLabelText(en.filters.deadline.label)).toHaveValue(plazo);
+  });
+
+  it("ignores an unknown deadline value", async () => {
+    await renderPage({ plazo: "pronto" });
+
+    expect(tableRows()).toHaveLength(3);
+  });
+
+  it("combines the search, the career and the deadline", async () => {
+    await renderPage({ q: "rosa", carrera: "Derecho", plazo: "en_plazo" });
+
+    expect(tableRows()).toHaveLength(1);
+    expect(tableRows()[0]).toContain("Rosa Mena");
+    expect(screen.getByRole("status")).toHaveTextContent("1 result");
+  });
+
+  it("shows a no-results state and keeps the toolbar when the filters match nothing", async () => {
+    await renderPage({ carrera: "Derecho", plazo: "vencida" });
+
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText(en.noResults.titleFiltered)).toBeInTheDocument();
+    expect(screen.getByRole("search", { name: en.search.label })).toBeVisible();
+  });
+
+  it("keeps the first-due mark on the head of the whole queue, not of the filter", async () => {
+    await renderPage({ plazo: "en_plazo" });
+
+    expect(screen.queryByText("Due first")).toBeNull();
+  });
+
+  it("still audits the whole queue, whatever the filters hide", async () => {
+    await renderPage({ plazo: "vencida", carrera: "Derecho" });
+
+    expect(queueReadMock).toHaveBeenCalledTimes(1);
+    expect(queueReadMock).toHaveBeenCalledWith(7, 4, 3, "pendiente");
+  });
 });
 
 describe("ReviewQueuePage deadline badges (RN-08, RF-06 b)", () => {
   it.each([
-    ["en_plazo", en.deadline.onTime],
-    ["por_vencer", DUE_SOON],
-    ["vencida", en.deadline.overdue],
+    ["en_plazo", "Due Oct 12"],
+    ["por_vencer", "Due soon · Oct 12"],
+    ["vencida", "Overdue · Oct 12"],
   ] as const)("always writes the %s state as text", async (status, label) => {
     queueMock.mockResolvedValue({
       rows: [row({ status })],
@@ -367,21 +519,22 @@ describe("ReviewQueuePage deadline badges (RN-08, RF-06 b)", () => {
 
     const cell = within(screen.getByRole("table")).getAllByRole("row")[1];
     expect(cell).toHaveTextContent(label);
-    for (const other of [
-      en.deadline.onTime,
-      DUE_SOON,
-      en.deadline.overdue,
-    ].filter((text) => text !== label)) {
+    for (const other of ["Due soon", "Overdue"].filter(
+      (text) => !label.startsWith(text),
+    )) {
       expect(cell).not.toHaveTextContent(other);
     }
   });
 
-  it("names the deadline date next to the badge", async () => {
+  it("puts the state and the date on one line, with no separate due line", async () => {
     await renderPage();
 
-    expect(
+    const cells = within(
       within(screen.getByRole("table")).getAllByRole("row")[1],
-    ).toHaveTextContent("Due Oct 12, 2026");
+    ).getAllByRole("cell");
+    expect(cells[4]).toHaveTextContent("Due Oct 12");
+    expect(cells[4].querySelectorAll(".rounded-full")).toHaveLength(1);
+    expect(screen.queryByText(/Due Oct 12, 2026/)).toBeNull();
   });
 
   it("notes that the calendar is not loaded, muted, and only then", async () => {
@@ -494,8 +647,13 @@ describe("ReviewQueuePage reads the parameters in force (RR-QUEUE, NP-10, NP-15)
 
       await renderPage();
 
+      // The alert window moved to the hover wording of the badge; the visible
+      // text is the state and the date.
       const cell = within(screen.getByRole("table")).getAllByRole("row")[1];
-      expect(cell).toHaveTextContent(text);
+      expect(cell).toHaveTextContent(
+        locale === "en" ? "Due soon" : "Por vencer",
+      );
+      expect(screen.getAllByTitle(text).length).toBeGreaterThan(0);
       // The rendered text never shows the raw placeholder.
       expect(cell).not.toHaveTextContent("{days");
     },
@@ -1122,8 +1280,8 @@ describe("ReviewQueuePage order and first-due mark (FE-1, FE-2, RF-06)", () => {
 
       const rows = within(screen.getByRole("table")).getAllByRole("row");
       expect(rows[1]).toHaveTextContent(FIRST_DUE.en);
-      expect(rows[1]).toHaveTextContent(en.deadline.overdue);
-      expect(rows[2]).toHaveTextContent(DUE_SOON);
+      expect(rows[1]).toHaveTextContent("Overdue · Oct 12");
+      expect(rows[2]).toHaveTextContent("Due soon · Oct 12");
       expect(rows[2]).not.toHaveTextContent(FIRST_DUE.en);
     });
 

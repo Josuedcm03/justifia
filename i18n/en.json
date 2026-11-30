@@ -1324,6 +1324,9 @@
         "dueSoon": "{days, plural, =0 {Due today} one {Due within # business day} other {Due within # business days}}",
         "overdue": "Overdue",
         "due": "Due {date}",
+        "onTimeOn": "Due {date}",
+        "dueSoonOn": "Due soon · {date}",
+        "overdueOn": "Overdue · {date}",
         "paused": "Deadline paused"
       },
       "review": "Review",
@@ -1342,11 +1345,25 @@
       },
       "search": {
         "label": "Search requests",
-        "placeholder": "Name, CIF or career"
+        "placeholder": "Name or CIF"
+      },
+      "filters": {
+        "career": {
+          "label": "Career",
+          "all": "All"
+        },
+        "deadline": {
+          "label": "Deadline",
+          "all": "All",
+          "vencida": "Overdue",
+          "por_vencer": "Due soon",
+          "en_plazo": "On time"
+        }
       },
       "noResults": {
         "title": "No results for “{q}”",
-        "hint": "Try another name, CIF or career.",
+        "titleFiltered": "No results with these filters",
+        "hint": "Try another name or CIF, or change the filters.",
         "clear": "Clear search"
       }
     },

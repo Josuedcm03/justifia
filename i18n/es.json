@@ -1324,6 +1324,9 @@
         "dueSoon": "{days, plural, =0 {Vence hoy} one {Vence en # día hábil o menos} other {Vence en # días hábiles o menos}}",
         "overdue": "Vencida",
         "due": "Vence el {date}",
+        "onTimeOn": "Vence {date}",
+        "dueSoonOn": "Por vencer · {date}",
+        "overdueOn": "Vencida · {date}",
         "paused": "Plazo en pausa"
       },
       "review": "Revisar",
@@ -1342,11 +1345,25 @@
       },
       "search": {
         "label": "Buscar solicitudes",
-        "placeholder": "Nombre, CIF o carrera"
+        "placeholder": "Nombre o CIF"
+      },
+      "filters": {
+        "career": {
+          "label": "Carrera",
+          "all": "Todas"
+        },
+        "deadline": {
+          "label": "Plazo",
+          "all": "Todos",
+          "vencida": "Vencidas",
+          "por_vencer": "Por vencer",
+          "en_plazo": "En plazo"
+        }
       },
       "noResults": {
         "title": "Sin resultados para «{q}»",
-        "hint": "Pruebe con otro nombre, CIF o carrera.",
+        "titleFiltered": "Sin resultados con estos filtros",
+        "hint": "Pruebe con otro nombre o CIF, o cambie los filtros.",
         "clear": "Limpiar búsqueda"
       }
     },
