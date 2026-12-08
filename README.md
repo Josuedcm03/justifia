@@ -91,8 +91,8 @@ flowchart LR
 
 <table>
   <tr>
-    <td width="62%"><img src="docs/assets/readme/cola-revision.png" alt="Cola de revisión de la secretaría académica"></td>
-    <td width="38%"><img src="docs/assets/readme/nueva-solicitud.png" alt="Primer paso de una nueva solicitud en un teléfono"></td>
+    <td width="66%"><img src="docs/assets/readme/cola-revision.png" alt="Cola de revisión de la secretaría académica"></td>
+    <td width="34%"><img src="docs/assets/readme/nueva-solicitud.png" alt="Primer paso de una nueva solicitud en un teléfono"></td>
   </tr>
   <tr>
     <td><sub>Cola de revisión, ordenada por vencimiento del plazo.</sub></td>
