@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { mailIdempotencyKey } from "@/lib/mail/idempotency-key";
+
 import { MAX_REMISSION_ATTACHMENT_BYTES } from "./limits";
 import { RN18_WARNING } from "./message";
 import { planRemission, type PlanDocument, type PlanInput } from "./plan";
@@ -172,6 +174,29 @@ describe("planRemission message and key", () => {
     const plan = planRemission(input());
     if (plan.kind !== "send") throw new Error("expected a send plan");
     expect(plan.idempotencyKey).toMatch(/^remision-5-[0-9a-f]{16}$/);
+  });
+
+  it("carries the HTML part with only the inline brand image as its own attachment", () => {
+    const plan = planRemission(input());
+    if (plan.kind !== "send") throw new Error("expected a send plan");
+    expect(plan.draft.html).toContain('src="cid:uam-fia-logo"');
+    expect(plan.draft.html).toContain("constancia.pdf");
+    expect(plan.draft.attachments.map((a) => a.contentId)).toEqual([
+      "uam-fia-logo",
+    ]);
+    expect(plan.documentIds).toEqual([1]);
+  });
+
+  it("keys on the recipient, the copy and the documents only, never the logo or the body", () => {
+    const plan = planRemission(input());
+    if (plan.kind !== "send") throw new Error("expected a send plan");
+    expect(plan.idempotencyKey).toBe(
+      mailIdempotencyKey("remision", 5, {
+        to: "ana@uam.edu.ni",
+        cc: ["estudiante@uam.edu.ni"],
+        attachments: [[1, 1000]],
+      }),
+    );
   });
 
   it("keeps the key stable for an equal payload", () => {

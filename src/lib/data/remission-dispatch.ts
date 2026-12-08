@@ -186,7 +186,11 @@ export async function dispatchRemission(
     cc: plan.draft.cc,
     subject: plan.draft.subject,
     text: plan.draft.text,
-    attachments,
+    html: plan.draft.html,
+    // The request documents, then the inline brand image of the HTML part. The
+    // key covers the documents only (`planRemission`), and the sent count below
+    // counts the documents only.
+    attachments: [...attachments, ...plan.draft.attachments],
     idempotencyKey: plan.idempotencyKey,
   });
 

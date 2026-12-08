@@ -43,7 +43,8 @@ export type MailAttachment = {
   content: Uint8Array;
   /**
    * Set only for an inline image the HTML part references as `cid:<contentId>`
-   * (the coordination notice's brand image). A request document never has one.
+   * (the brand image of the coordination notice and of the teacher remission).
+   * A request document never has one.
    */
   contentId?: string;
 };
@@ -55,9 +56,9 @@ export type MailMessage = {
   /** Plain text: names are data, never markup (TR-9). */
   text: string;
   /**
-   * Optional HTML alternative of the same message (the coordination notice).
-   * The sender of the HTML escapes every value that comes from data; the teacher
-   * remission has none.
+   * Optional HTML alternative of the same message (the coordination notice and
+   * the teacher remission). The builder of the HTML escapes every value that
+   * comes from data.
    */
   html?: string;
   attachments: readonly MailAttachment[];

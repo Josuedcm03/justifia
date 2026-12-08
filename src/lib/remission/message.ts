@@ -1,14 +1,34 @@
 import type { RevisionClase } from "@/db/schema";
+import { brandLogoAttachment } from "@/lib/escalation/brand";
 import type { Causa } from "@/lib/intake/causes";
 import {
   CAUSE_PHRASES,
   formatDateRange,
 } from "@/lib/intake/decision-templates";
+import type { MailAttachment } from "@/lib/intake/ports";
 import { oneLine } from "@/lib/mail/one-line";
 
+import { renderRemissionHtml } from "./html";
+
 // Pure Spanish message of one remission (RF-09 a, RN-18, TR-10). The wording is
-// institutional and independent of the reviewer's UI locale (as SR-8). Plain
-// text only: names are data, never markup.
+// institutional and independent of the reviewer's UI locale (as SR-8).
+// Multipart: the plain text is the fallback and the HTML part (`html.ts`)
+// carries the same information under the identity of the UAM and its Faculty.
+// Names are data, never markup: the HTML part escapes them.
+
+/**
+ * Cause of the details table. The same wording as the Spanish catalog
+ * (`intake.causes`), fixed here because the message does not follow the UI
+ * locale.
+ */
+export const CAUSE_LABELS: Record<Causa, string> = {
+  maternidad_paternidad: "Maternidad, paternidad o lactancia",
+  actividad_representativa:
+    "Actividad cultural o deportiva en representación de la UAM",
+  intercambio_academico: "Intercambio académico",
+  medica: "Causa médica",
+  fuerza_mayor: "Otra causa de fuerza mayor",
+};
 
 /** RN-18, always present. Owner-approved 2026-10-19 (TR-10). */
 export const RN18_WARNING =
@@ -40,10 +60,21 @@ export type RemissionDraft = {
   cc: string[];
   subject: string;
   text: string;
+  /** The same message as HTML, for the clients that render it. */
+  html: string;
+  /**
+   * Only the inline brand image the HTML references by content id; the
+   * request documents are loaded and attached by the dispatcher.
+   */
+  attachments: MailAttachment[];
 };
 
-function classLine(clase: RevisionClase): string {
-  return `- ${oneLine(clase.codigo)} ${oneLine(clase.nombre)}, grupo ${oneLine(clase.numeroGrupo)}`;
+function classLabel(clase: RevisionClase): string {
+  return `${oneLine(clase.codigo)} ${oneLine(clase.nombre)}, grupo ${oneLine(clase.numeroGrupo)}`;
+}
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 export function buildRemissionMessage(
@@ -56,16 +87,22 @@ export function buildRemissionMessage(
       ? `${RN18_WARNING} ${RN18_DISCRETION_NOTE}`
       : RN18_WARNING;
 
+  // The same values feed the text and the HTML, so the two parts cannot drift.
+  const request = `Buenos días, su apoyo en justificar la inasistencia de ${estudiante} por motivos ${CAUSE_PHRASES[input.causa]}, ${fechas}.`;
+  const studentValue = `${estudiante} (CIF ${oneLine(input.estudianteCif)})`;
+  const clases = input.clases.map(classLabel);
+  const adjuntos = input.adjuntos.map(oneLine);
+
   const lines = [
-    `Buenos días, su apoyo en justificar la inasistencia de ${estudiante} por motivos ${CAUSE_PHRASES[input.causa]}, ${fechas}.`,
+    request,
     "",
-    `Estudiante: ${estudiante} (CIF ${oneLine(input.estudianteCif)})`,
+    `Estudiante: ${studentValue}`,
     "",
     "Asignaturas y grupos a su cargo:",
-    ...input.clases.map(classLine),
+    ...clases.map((clase) => `- ${clase}`),
     "",
     "Documentos adjuntos:",
-    ...input.adjuntos.map((name) => `- ${oneLine(name)}`),
+    ...adjuntos.map((name) => `- ${name}`),
     "",
     warning,
     "",
@@ -77,5 +114,17 @@ export function buildRemissionMessage(
     cc: [input.cc],
     subject: `Justificar la inasistencia de ${estudiante}`,
     text: lines.join("\n"),
+    html: renderRemissionHtml({
+      request,
+      details: [
+        { label: "Estudiante", value: studentValue },
+        { label: "Fechas de ausencia", value: capitalize(fechas) },
+        { label: "Causa", value: CAUSE_LABELS[input.causa] },
+      ],
+      clases,
+      adjuntos,
+      warning,
+    }),
+    attachments: [brandLogoAttachment()],
   };
 }
