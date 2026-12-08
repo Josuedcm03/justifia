@@ -55,15 +55,14 @@ decisión siempre la toma una persona: el modelo solo extrae datos.
 ## Cómo funciona
 
 ```mermaid
-flowchart TD
-    A["Estudiante presenta la solicitud<br/>causa, fechas, asignaturas y documentos"] --> B["NuExtract3 lee los datos del documento"]
-    B --> C["Las reglas generan señales<br/>y un veredicto sugerido"]
-    C --> D{"Secretaría académica"}
-    D -- Aprueba --> E["Correo a cada docente<br/>con copia al estudiante"]
-    D -- Devuelve para corrección --> A
-    D -- Escala --> F["Coordinación de carrera"]
-    F -- Responde --> D
-    D -- Rechaza --> G["Solicitud cerrada"]
+flowchart LR
+    A["Estudiante<br/>presenta la solicitud"] --> B["NuExtract3<br/>lee el documento"]
+    B --> C["Reglas<br/>señales y veredicto"]
+    C --> D{"Secretaría<br/>académica"}
+    D -- Aprueba --> E["Correo a<br/>los docentes"]
+    D -- Rechaza --> G["Solicitud<br/>cerrada"]
+    D -. Devuelve para corrección .-> A
+    D <-- Escala y recibe respuesta --> F["Coordinación<br/>de carrera"]
 ```
 
 1. El estudiante completa un formulario de cuatro pasos: causa y fechas,
