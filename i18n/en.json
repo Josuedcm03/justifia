@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "Justifia Backoffice",
+    "appName": "Justifia UAM",
     "search": "Search",
     "save": "Save",
     "cancel": "Cancel",
@@ -9,7 +9,8 @@
     "hidePassword": "Hide password",
     "tagline": "Your academic absence requests, all in one place.",
     "institution": "Universidad Americana - UAM",
-    "privacyNotice": "Privacy notice"
+    "privacyNotice": "Privacy notice",
+    "moreInfo": "More information"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -21,13 +22,16 @@
     "administration": "Administration",
     "catalogAsignaturas": "Subjects",
     "catalogDocentes": "Teachers",
+    "catalogInscripciones": "Enrollments",
     "catalogImport": "Catalog import",
     "users": "Users",
     "settings": "Settings",
     "sectionLabel": "Navigation",
     "profile": "My profile",
     "trailLabel": "Page location",
-    "reports": "Reports"
+    "reports": "Reports",
+    "parameters": "Normative parameters",
+    "version": "Version"
   },
   "roles": {
     "estudiante": "Student",
@@ -52,8 +56,14 @@
     "subtitle": "Where your work in Justifia starts",
     "totalUsers": "Total users",
     "activeUsers": "Active users",
+    "queueCounts": {
+      "pending": "Awaiting review",
+      "overdue": "Remission deadline passed",
+      "dueSoon": "Remission deadline due soon"
+    },
     "degraded": "The figures could not be loaded. Try again later.",
     "empty": "You have no dashboard shortcuts for now.",
+    "emptyDocente": "Teachers receive approved justifications by institutional email. You do not need to use the system.",
     "shortcuts": {
       "myRequests": "Check the status of your justification requests.",
       "newRequest": "Submit a new justification request.",
@@ -62,9 +72,11 @@
       "coordination": "Handle the requests escalated to the coordination of your career.",
       "catalogAsignaturas": "Browse and manage subjects and their groups.",
       "catalogDocentes": "Browse the registered teachers.",
+      "catalogInscripciones": "Browse the enrollments of the students in your faculty.",
       "catalogImport": "Load the catalog from an Excel file.",
       "users": "Manage user accounts.",
-      "reports": "See which students, teachers and subjects of your career have the most justified absences."
+      "reports": "See which students, teachers and subjects of your career have the most justified absences.",
+      "parameters": "Change the deadlines, calendar, causes and limits the system applies."
     },
     "featured": {
       "description": "Start here: review the pending requests of your faculty.",
@@ -152,7 +164,7 @@
           "carreraExists": "The Carrera of each subject must already exist in the system; the import does not create careers.",
           "horasPositive": "HorasTotales must be a whole number greater than zero.",
           "periodoFormat": "Periodo must use the format YYYY-S1 or YYYY-S2, for example 2026-S1.",
-          "correoDocenteResolves": "CorreoDocente, on the Grupos sheet, must match a teacher on the Docentes sheet or one already in the system.",
+          "correoDocenteResolves": "CorreoDocente, on the Grupos sheet, must match an active teacher on the Docentes sheet or one already in the system; the import does not reactivate teachers.",
           "diasTokens": "Dias, on the Grupos sheet, takes the Spanish day names (Lunes, Martes, Miércoles, Jueves, Viernes, Sábado, Domingo) or their three-letter abbreviations (Lun, Mar, Mié, Jue, Vie, Sáb, Dom), separated by commas. Case and accents are ignored.",
           "diasEffect": "Dias: if you leave the column out, the stored days of every group are kept. A cell with days replaces the stored days; an empty cell leaves them as they are. The import never removes days."
         },
@@ -274,7 +286,8 @@
           "inactive": "The subject is inactive and is not on the workbook's Asignaturas sheet. Add it to that sheet to reactivate it, or remove this group"
         },
         "docente": {
-          "unresolved": "The teacher is in neither the workbook nor the system"
+          "unresolved": "The teacher is in neither the workbook nor the system",
+          "inactive": "The teacher {value} is inactive and the import does not reactivate teachers. Reactivate them in Teachers or name another teacher in this row"
         },
         "grupo": {
           "duplicate": "The group is repeated on the sheet"
@@ -378,6 +391,15 @@
         "dias": {
           "required": "Select at least one day of the week on which the group meets",
           "invalid": "The selected value is not a day of the week. Select the days from the list"
+        },
+        "correo": {
+          "required": "The email is required. Enter the teacher's address.",
+          "invalid": "The email is not valid. Enter an address such as name@domain.edu.",
+          "tooLong": "The email exceeds 160 characters. Enter a shorter address.",
+          "taken": "This email is already used by another account. Enter a different one."
+        },
+        "telefono": {
+          "tooLong": "The phone exceeds 30 characters. Enter a shorter number."
         }
       },
       "noCarrera": {
@@ -522,10 +544,11 @@
       "usersLink": "Manage accounts in Users",
       "columns": {
         "name": "Name",
-        "login": "Username",
         "email": "Email",
-        "status": "Status"
+        "status": "Status",
+        "actions": "Actions"
       },
+      "edit": "Edit",
       "noEmail": "No email",
       "empty": "There are no active teachers yet.",
       "noResults": {
@@ -538,7 +561,176 @@
         "label": "Search teachers",
         "placeholder": "Name or email"
       },
-      "tableCaption": "Teachers list"
+      "tableCaption": "Teachers list",
+      "errors": {
+        "unexpected": "The change could not be saved. Try again in a few minutes.",
+        "activeGrupos": "{count, plural, one {Cannot deactivate: this teacher has # active group. Reassign it to another teacher or deactivate it first, then try again. Deactivate the groups of closed periods and reassign the current ones. Search the teacher's name in Subjects to find it.} other {Cannot deactivate: this teacher has # active groups. Reassign them to another teacher or deactivate them first, then try again. Deactivate the groups of closed periods and reassign the current ones. Search the teacher's name in Subjects to find them.}}"
+      },
+      "form": {
+        "nombreLabel": "Full name",
+        "correoLabel": "Email",
+        "correoHint": "New remissions for this teacher are sent to this address, and the teacher signs in with it. The previous address stops working.",
+        "correoNote": "The Users list keeps showing the earlier login, the earlier address stays reserved for as long as the account exists, and the import workbook must be updated with the new email.",
+        "telefonoLabel": "Phone",
+        "submitSave": "Save changes",
+        "submitting": "Saving…"
+      },
+      "state": {
+        "title": "Status",
+        "kept": "The teacher's groups and remissions are kept.",
+        "activeGroups": "{count, plural, =0 {This teacher has no active groups.} one {This teacher has # active group. Reassign it to another teacher or deactivate it first. Deactivate the groups of closed periods and reassign the current ones.} other {This teacher has # active groups. Reassign them to another teacher or deactivate them first. Deactivate the groups of closed periods and reassign the current ones.}}",
+        "findGroups": "Search for this teacher in Subjects",
+        "alreadyActive": "The teacher was already active. No changes were made.",
+        "alreadyInactive": "The teacher was already inactive. No changes were made."
+      },
+      "breadcrumb": {
+        "label": "Breadcrumb",
+        "edit": "Edit {nombre}"
+      },
+      "page": {
+        "editTitle": "Edit teacher",
+        "editSubtitle": "Update the teacher's name, email and phone.",
+        "reactivateHint": "To edit this teacher, reactivate them first in the Status section."
+      }
+    },
+    "inscripciones": {
+      "title": "Enrollments",
+      "subtitle": "Review the enrollments of the students in your faculty.",
+      "tableCaption": "Enrollments list",
+      "columns": {
+        "student": "Student",
+        "subject": "Subject",
+        "period": "Period",
+        "group": "Group",
+        "state": "Status",
+        "actions": "Actions"
+      },
+      "state": {
+        "active": "Active",
+        "inactive": "Inactive",
+        "effective": "In effect",
+        "notEffective": "Not in effect"
+      },
+      "toggle": {
+        "recordLabel": "{student} in {code}, group {group}",
+        "requests": "{count, plural, one {# submitted request uses this group; it does not change.} other {# submitted requests use this group; they do not change.}}",
+        "retention": "If this is the student's last active enrollment, the student may become eligible for the data retention period. Nothing is cancelled automatically."
+      },
+      "rowLinks": {
+        "create": "Assign a group",
+        "change": "Change group",
+        "changeLabel": "Change the group of {student} in {code}",
+        "replace": "Replace group",
+        "replaceLabel": "Replace the active group of {student} in {code}"
+      },
+      "filters": {
+        "label": "Filter enrollments",
+        "student": {
+          "label": "Student",
+          "placeholder": "Name or CIF"
+        },
+        "asignatura": {
+          "label": "Subject",
+          "placeholder": "Code or name"
+        },
+        "grupo": {
+          "label": "Group",
+          "placeholder": "Number"
+        },
+        "periodo": {
+          "label": "Period",
+          "latest": "Latest period"
+        },
+        "status": {
+          "label": "Status",
+          "active": "Active",
+          "inactive": "Inactive"
+        },
+        "apply": "Apply filters"
+      },
+      "empty": "There are no active enrollments to show.",
+      "noResults": {
+        "title": "No results for “{q}”",
+        "titleFilters": "There are no enrollments with these filters.",
+        "hint": "Try other filters, or clear them to go back to the default view."
+      },
+      "degraded": "Could not load the enrollments. Try again in a few minutes.",
+      "noFacultad": {
+        "title": "Your account has no faculty assigned",
+        "message": "Ask whoever administers the system to assign a faculty to your account before you review enrollments."
+      },
+      "errors": {
+        "not_eligible": "The enrollment could not be reactivated: the group is no longer offered or the student has another active group in the same subject. Refresh the page and try again.",
+        "already_enrolled": "This enrollment was already active. Refresh the page to see its current state.",
+        "assign_not_eligible": "The enrollment could not be saved: the group is no longer offered. Refresh the page and choose another group.",
+        "assign_already_enrolled": "The student is already enrolled in that group. Refresh the page to see their current groups.",
+        "assign_stale": "The student's enrollment changed since you opened this page. Review it and try again.",
+        "unexpected": "We could not save the change and nothing was changed. Try again."
+      },
+      "assign": {
+        "title": "Assign a group",
+        "subtitle": "Search for a student of your faculty, then choose the subject and the group.",
+        "degraded": "Could not load the student data. Try again in a few minutes.",
+        "noOffering": "No groups are offered yet, so there is nothing to assign.",
+        "search": {
+          "form": "Search students",
+          "label": "Student",
+          "placeholder": "Name or CIF",
+          "submit": "Search"
+        },
+        "results": {
+          "title": "Students found",
+          "choose": "Choose",
+          "chooseLabel": "Choose {student}",
+          "empty": {
+            "title": "No students match “{q}”",
+            "hint": "Check the spelling or search by CIF. Only active students of your faculty are listed.",
+            "clear": "Clear search"
+          }
+        },
+        "student": {
+          "title": "Student",
+          "cif": "CIF {cif}"
+        },
+        "picker": {
+          "title": "Subject",
+          "label": "Subject",
+          "placeholder": "Choose a subject",
+          "submit": "Show groups",
+          "truncated": "Only the first subjects are listed."
+        },
+        "groups": {
+          "title": "Groups offered in {periodo}",
+          "caption": "Groups of {subject}",
+          "group": "Group {number}",
+          "teacher": "Teacher: {name}",
+          "noTeacher": "No teacher assigned",
+          "days": "Days",
+          "current": "Current group",
+          "currentNotice": "{student} is currently in group {number} of this subject.",
+          "noCurrent": "{student} has no active group in this subject for this period.",
+          "empty": "This subject has no offered groups."
+        },
+        "form": {
+          "choose": "Assign this group",
+          "chooseLabel": "Assign group {number} to {student}",
+          "confirm": {
+            "title": "Confirm the assignment",
+            "create": "{student} will be enrolled in group {number} of {subject} for {periodo}.",
+            "replace": "{student} will be moved to group {number} of {subject} for {periodo}. This replaces group {replaced}, which will be deactivated.",
+            "cancel": "Cancel",
+            "submit": "Confirm",
+            "pending": "Saving…"
+          },
+          "done": {
+            "created": "{student} was enrolled in group {number}.",
+            "reactivated": "{student}'s enrollment in group {number} was reactivated.",
+            "replacedNote": "The previous group was deactivated.",
+            "back": "Back to the list"
+          },
+          "reload": "Reload this page"
+        }
+      }
     }
   },
   "denied": {
@@ -564,21 +756,21 @@
     "empty": "No users yet",
     "search": {
       "label": "Search users",
-      "placeholder": "Name, username or email"
+      "placeholder": "Name or email"
     },
     "tableCaption": "Users list",
     "noResults": {
       "title": "No results for “{q}”",
       "titleStatus": "There are no users with this filter.",
       "hintStatus": "Try another status or clear the filters.",
-      "hint": "Try another name, username or email."
+      "hint": "Try another name or email."
     },
     "new": {
       "title": "Create staff account",
       "nameLabel": "Full name",
-      "loginLabel": "Username",
       "passwordLabel": "Password",
-      "emailLabel": "Email",
+      "emailLabel": "Institutional email",
+      "emailHint": "This person signs in with this email.",
       "phoneLabel": "Phone",
       "roleLabel": "Role",
       "rolePlaceholder": "Select a role",
@@ -597,7 +789,9 @@
         "careerRequired": "Select the coordinated career",
         "invalidCarrera": "The selected career is not valid",
         "facultadRequired": "Your account has no career assigned, so the faculty of the new secretary cannot be determined",
-        "duplicate": "The username or CIF already exists"
+        "duplicate": "An account with that email already exists.",
+        "emailTooLong": "The email cannot exceed 60 characters.",
+        "emailInvalid": "Enter a valid email of up to 160 characters."
       },
       "subtitle": "Create an account for backoffice staff."
     },
@@ -607,7 +801,8 @@
     "login": {
       "title": "Sign in",
       "subtitle": "Sign in with your institutional account",
-      "loginLabel": "Username",
+      "loginLabel": "CIF or institutional email",
+      "keepSession": "Keep me signed in",
       "passwordLabel": "Password",
       "submit": "Sign in",
       "submitting": "Signing in…",
@@ -618,7 +813,6 @@
       "title": "Create student account",
       "subtitle": "Sign up to submit your absence justifications",
       "nameLabel": "Full name",
-      "loginLabel": "Username",
       "passwordLabel": "Password",
       "confirmPasswordLabel": "Confirm password",
       "emailLabel": "Email",
@@ -633,34 +827,43 @@
       "errors": {
         "invalid": "Check the entered data",
         "invalidCarrera": "The selected career is not valid",
-        "duplicate": "The username or CIF already exists",
-        "passwordMismatch": "Passwords do not match"
+        "duplicate": "The CIF or email is already registered.",
+        "emailTooLong": "The email cannot exceed 60 characters.",
+        "passwordMismatch": "Passwords do not match",
+        "closed": "Student registration is not open at this time.",
+        "generic": "We could not complete your registration. Please try again in a few minutes."
       },
       "sections": {
         "identity": "Your details",
         "access": "Access",
         "contact": "Contact"
+      },
+      "closed": {
+        "title": "Registration unavailable",
+        "body": "Student registration is not open at this time. If you need an account, please contact the academic secretariat.",
+        "backToLogin": "Back to sign in"
       }
     },
     "errors": {
-      "invalid": "Incorrect username or password"
+      "invalid": "The sign-in details are not correct. Check your CIF or email and your password."
     },
     "userMenu": {
-      "signedInAs": "{login} · {rol}",
+      "roleLine": "{rol}",
       "viewProfile": "View profile",
+      "changePassword": "Change password",
       "logout": "Sign out"
     }
   },
   "profile": {
     "title": "My profile",
     "subtitle": "Your account details",
-    "loginLabel": "Username",
     "roleLabel": "Role",
     "emailLabel": "Email",
     "phoneLabel": "Phone",
     "cifLabel": "CIF",
     "careerLabel": "Career",
-    "memberSinceLabel": "Member since"
+    "memberSinceLabel": "Member since",
+    "changePassword": "Change password"
   },
   "intake": {
     "title": "New justification request",
@@ -695,6 +898,12 @@
       "startLabel": "Start date",
       "endLabel": "End date"
     },
+    "datesRecap": {
+      "label": "Absence dates",
+      "range": "From {start} to {end}",
+      "edit": "Edit dates",
+      "futureStart": "The start date is later than today. If the absence already happened, correct the dates; if it is a planned absence, you can continue."
+    },
     "enrollmentNotice": {
       "text": "The subjects of your request come from your enrollment, and you have none yet.",
       "link": "Declare my enrollment"
@@ -723,18 +932,24 @@
       "uploading": "Uploading {name}…",
       "view": "View",
       "viewNamed": "View {name}",
+      "preview": "Preview",
+      "previewNamed": "Preview of {name}",
+      "hidePreview": "Hide preview",
+      "hidePreviewNamed": "Hide preview of {name}",
+      "previewHint": "Check that this is the right document before you continue.",
       "remove": "Remove {name}",
       "removing": "Removing…"
     },
     "errors": {
       "causa_required": "Choose the cause of your absence.",
       "causa_invalid": "Choose one of the listed causes.",
+      "causa_inactive": "This cause is no longer available. Choose another.",
       "start_required": "Enter the start date.",
       "start_invalid": "Enter a valid start date.",
       "end_required": "Enter the end date.",
       "end_invalid": "Enter a valid end date.",
       "end_before_start": "The end date cannot be before the start date.",
-      "end_too_old": "The end date cannot be earlier than 30 days before today.",
+      "end_too_old": "The end date cannot be earlier than {days, plural, one {# day} other {# days}} before today.",
       "subjects_required": "Tick at least one subject.",
       "subject_not_eligible": "This subject is not available for your enrollment.",
       "subject_duplicate": "This subject is repeated.",
@@ -749,7 +964,7 @@
       "submit_conflict": "The request changed while you were submitting it. Reload the page and review it.",
       "profile_incomplete": "Your account is missing required data. Contact the registrar office.",
       "unsupported_format": "Unsupported format. Upload a PDF, PNG or JPEG.",
-      "too_large": "The file is larger than 10 MB.",
+      "too_large": "The file is larger than {size} MB.",
       "empty_file": "The file is empty.",
       "not_found": "We could not find the file. Please try again.",
       "not_allowed": "You are not allowed to do this.",
@@ -801,8 +1016,13 @@
         "button": "Resubmit request",
         "title": "Resubmit the corrected request?",
         "description": "The secretary will review it again and the review period starts over. You will not be able to edit it while it is under review.",
+        "filesTitle": "Documents that will be sent",
         "confirm": "Yes, resubmit",
-        "pending": "Resubmitting…"
+        "pending": "Resubmitting…",
+        "marks": {
+          "new": "New",
+          "previous": "Previous"
+        }
       },
       "degraded": "We could not load your request. Try again in a few minutes."
     },
@@ -823,6 +1043,10 @@
       "enrollment": "Go to my enrollment",
       "number": "Request {id}",
       "presented": "Presented {date}",
+      "absence": "Absence dates: {period}",
+      "subjects": "Subjects: {codes}",
+      "moreSubjects": "{codes} and {count} more",
+      "reason": "Reason: {reason}",
       "view": "View request",
       "viewNamed": "View request {id}"
     },
@@ -941,6 +1165,7 @@
         "request": "Request",
         "escalation": "Escalation",
         "notice": "Notice",
+        "marks": "Document type and marks",
         "answer": "Answer to the secretary"
       },
       "fields": {
@@ -955,7 +1180,24 @@
         "teacher": "Teacher",
         "communicated": "Date communicated by the teacher",
         "reportNote": "Notice note"
-      }
+      },
+      "marks": {
+        "note": "Read only. The secretary registers the document type, the signature and the seal.",
+        "type": "Document type",
+        "signature": "Signature",
+        "seal": "Seal"
+      },
+      "markValues": {
+        "yes": "Yes",
+        "no": "No",
+        "unregistered": "Not registered"
+      },
+      "types": {
+        "constancia_medica": "Medical certificate",
+        "constancia_institucional": "Institutional certificate",
+        "otro": "Other"
+      },
+      "marksDegraded": "The document type and marks could not be loaded. The rest of the request is shown in full."
     },
     "answer": {
       "dialog": {
@@ -1041,8 +1283,9 @@
   "review": {
     "queue": {
       "title": "Review queue",
-      "description": "Pending requests from your faculty, oldest first.",
+      "description": "Pending requests of your faculty, ordered by deadline: the one due first comes first.",
       "caption": "Pending requests",
+      "firstDue": "Due first",
       "tabs": {
         "label": "Request status",
         "pendiente": "Pending",
@@ -1083,9 +1326,12 @@
       "unnamed": "Unnamed student",
       "deadline": {
         "onTime": "On time",
-        "dueSoon": "Due within 1 business day",
+        "dueSoon": "{days, plural, =0 {Due today} one {Due within # business day} other {Due within # business days}}",
         "overdue": "Overdue",
         "due": "Due {date}",
+        "onTimeOn": "Due {date}",
+        "dueSoonOn": "Due soon · {date}",
+        "overdueOn": "Overdue · {date}",
         "paused": "Deadline paused"
       },
       "review": "Review",
@@ -1104,11 +1350,25 @@
       },
       "search": {
         "label": "Search requests",
-        "placeholder": "Name, CIF or career"
+        "placeholder": "Name or CIF"
+      },
+      "filters": {
+        "career": {
+          "label": "Career",
+          "all": "All"
+        },
+        "deadline": {
+          "label": "Deadline",
+          "all": "All",
+          "vencida": "Overdue",
+          "por_vencer": "Due soon",
+          "en_plazo": "On time"
+        }
       },
       "noResults": {
         "title": "No results for “{q}”",
-        "hint": "Try another name, CIF or career.",
+        "titleFiltered": "No results with these filters",
+        "hint": "Try another name or CIF, or change the filters.",
         "clear": "Clear search"
       }
     },
@@ -1116,6 +1376,7 @@
       "reasons": {
         "sospecha_documento": "Suspicion about a document",
         "caso_especial": "Special case",
+        "otro": "Other",
         "exceso_inasistencias": "Excess absences"
       },
       "notification": {
@@ -1145,10 +1406,16 @@
         "motivoLabel": "Escalation reason",
         "motivo": {
           "sospecha_documento": "Suspicion about a document",
-          "caso_especial": "Special case (outside the causes of the regulation)"
+          "caso_especial": "Special case (outside the causes of the regulation)",
+          "otro": "Other"
         },
-        "noteLabel": "Note for coordination",
-        "noteHint": "Explain why you are escalating the request to coordination. Only staff can see it.",
+        "noteLabel": "Note for coordination (required)",
+        "noteHint": "Explain why you are escalating the request; for example, which document detail does not match or which situation the regulation does not cover. Only staff can see it.",
+        "noteHintOtro": "This note is the description of the reason: explain the situation that leads you to escalate the request and why it fits neither of the other two reasons. Only staff can see it.",
+        "previousAnswer": {
+          "title": "Coordination already answered this request ({byline}):",
+          "hint": "If you escalate it again, it goes back to coordination and you cannot decide until it answers."
+        },
         "counter": "{count} of 1000",
         "confirm": "Escalate request",
         "pending": "Escalating...",
@@ -1285,7 +1552,7 @@
     "detail": {
       "title": "Request from {name}",
       "unnamed": "Unnamed student",
-      "description": "Request {id}, presented {date}.",
+      "description": "Request {id}, presented {date}",
       "back": "Back to the queue",
       "notSet": "Not set",
       "states": {
@@ -1294,6 +1561,11 @@
         "aprobada": "Approved",
         "rechazada": "Rejected",
         "en_revision_coordinacion": "In coordination review"
+      },
+      "deadlineInline": {
+        "en_plazo": "On time ({date})",
+        "por_vencer": "Due soon ({date})",
+        "vencida": "Overdue ({date})"
       },
       "changes": {
         "title": "Changes since the return",
@@ -1326,17 +1598,15 @@
         "period": "Absence dates",
         "presented": "Presented",
         "resubmitted": "Resubmitted",
-        "deadline": "Deadline",
         "name": "Name",
         "cif": "CIF",
         "career": "Career",
-        "email": "Email",
-        "consent": "Consent"
+        "email": "Email"
       },
       "period": "{start} to {end}",
       "consent": {
-        "recorded": "Version {version}, {date}",
-        "notRecorded": "Not recorded (presented before consent existed)"
+        "line": "Consent: version {version}, {date}",
+        "lineNotRecorded": "Consent: not recorded (presented before consent existed)"
       },
       "subject": {
         "group": "Group {number}",
@@ -1372,10 +1642,19 @@
         "noText": "No message",
         "revision": "Version {number}",
         "revisionDocuments": "{count, plural, one {# document} other {# documents}}",
-        "replacedOn": "Replaced {date}"
+        "replacedOn": "Replaced {date}",
+        "escalations": "{count, plural, one {This request has # escalation to coordination.} other {This request has # escalations to coordination.}} The details and answers are in the “Escalations to coordination” section.",
+        "escalationsLink": "Go to the escalations"
+      },
+      "answerBanner": {
+        "title": "Coordination answer",
+        "byline": "{name}, {date}",
+        "hint": "Take this answer into account when you decide.",
+        "link": "See the full escalation"
       },
       "decisionPanel": {
-        "description": "Approve, return for correction or reject this request. If you need the coordination's opinion, use “Escalate to coordination”. Each decision asks you to confirm it."
+        "description": "Approve, return for correction or reject this request. If you need the coordination's opinion, use “Escalate to coordination”. Each decision asks you to confirm it.",
+        "descriptionAnswered": "Coordination has already answered this request (see the answer at the top of this page) and the decision is now yours. Approve, return for correction or reject the request. Each decision asks you to confirm it."
       },
       "goToDecision": "Go to the decision",
       "statusNote": {
@@ -1402,6 +1681,48 @@
         "unavailable": "Data unavailable. Review the document yourself.",
         "notConfigured": "The extraction service needs to be configured. Contact the system administrator."
       },
+      "manualBadge": "Entered manually",
+      "marks": {
+        "type": "Document type",
+        "signature": "Signature",
+        "seal": "Seal"
+      },
+      "markValues": {
+        "yes": "Yes",
+        "no": "No",
+        "unregistered": "Not registered"
+      },
+      "types": {
+        "constancia_medica": "Medical certificate",
+        "constancia_institucional": "Institutional certificate",
+        "otro": "Other"
+      },
+      "form": {
+        "open": "Enter or correct data",
+        "formLabel": "Data of {name}",
+        "intro": "The values you enter take precedence over the extracted ones. If you leave a field empty, the extracted value is shown again.",
+        "save": "Save data",
+        "saving": "Saving...",
+        "ocrHint": "Extracted value: {value}",
+        "fields": {
+          "studentName": "Student name in the document",
+          "restFrom": "From",
+          "restTo": "To"
+        },
+        "errors": {
+          "text_too_long": "The text is longer than allowed.",
+          "date_invalid": "Enter a valid date.",
+          "rest_incomplete": "Enter both the start and the end date of the rest period, or leave both empty.",
+          "rest_order": "The end of the rest period cannot be before its start.",
+          "type_invalid": "Select a document type from the list.",
+          "mark_invalid": "Select Yes, No or Not registered."
+        },
+        "failures": {
+          "not_found": "This document is no longer available to you.",
+          "not_editable": "This request is no longer pending, so its data cannot be changed. Reload the page.",
+          "unexpected": "The data could not be saved. Try again."
+        }
+      },
       "degraded": "The extracted data could not be loaded. The rest of the request is shown in full."
     },
     "signals": {
@@ -1420,6 +1741,9 @@
         "rn07": "Late presentation",
         "rn09": "Incoherent dates",
         "rn10": "Uncovered dates",
+        "rn11": "Signature missing",
+        "rn12": "Seal missing",
+        "rn13": "Format does not match the cause",
         "rn14": "Recurrence",
         "rn26": "Repeated document"
       },
@@ -1442,7 +1766,8 @@
         "days_only": "The rest period gives only a number of days, with no dates.",
         "no_period": "The subjects do not belong to a single academic period.",
         "no_eligible_documents": "The request has no current student documents.",
-        "no_fingerprint": "The current documents were stored before repeated-document detection existed, so they cannot be compared."
+        "no_fingerprint": "The current documents were stored before repeated-document detection existed, so they cannot be compared.",
+        "not_registered": "The secretary has not yet registered this datum for one or more current documents."
       },
       "evidence": {
         "timing": "Presented {presented}; the deadline is {deadline}.",
@@ -1452,7 +1777,8 @@
         "recurrence": "Requests from this student with the issuer “{issuer}” in the period: {count} (an alert is raised from {threshold}).",
         "repeated": "A document is identical to one in an earlier request.",
         "repeatedSee": "Earlier requests with the same document:",
-        "requestLink": "Request {id}"
+        "requestLink": "Request {id}",
+        "documents": "{count, plural, one {Document that raises the signal: {documents}} other {Documents that raise the signal: {documents}}}"
       }
     },
     "remission": {
@@ -1488,7 +1814,7 @@
           "not_found": "The file was not found after the upload. Try again.",
           "already_attached": "A format is already attached to this request. It cannot be replaced.",
           "empty_file": "The file is empty.",
-          "too_large": "The file is larger than 10 MB.",
+          "too_large": "The file is larger than {size} MB.",
           "unsupported_format": "Unsupported format. Upload a PDF, PNG or JPEG.",
           "upload_failed": "The upload failed. Check the connection and try again.",
           "unexpected": "The format could not be attached. Try again."
@@ -1618,6 +1944,7 @@
       "columns": {
         "student": "Student",
         "cif": "CIF",
+        "recurrences": "Recurrences",
         "cause": "Cause",
         "state": "State",
         "absence": "Absence dates",
@@ -1627,6 +1954,94 @@
       "noResults": {
         "title": "No request matches the filters",
         "hint": "Try another period, teacher, student or cause."
+      }
+    }
+  },
+  "parameters": {
+    "page": {
+      "title": "Normative parameters",
+      "subtitle": "The deadlines, calendar, causes and document types the system applies.",
+      "effectNote": "Changes apply from the next request, with no new deployment. Deadlines, the calendar, the recurrence threshold and the document type table change the result for every request, including those already filed, which keep their deadline start date. The filing window, the active causes and the maximum size apply only to the next drafts and document uploads."
+    },
+    "actions": {
+      "save": "Save changes",
+      "saving": "Saving…"
+    },
+    "scalars": {
+      "title": "Deadlines and limits",
+      "fields": {
+        "plazo_remision_dias": "Remission deadline (business days)",
+        "alerta_dias": "Due-soon alert (business days)",
+        "presentacion_tardia_dias": "Late filing (business days)",
+        "ventana_presentacion_dias": "Filing window (days)",
+        "umbral_reincidencia": "Recurrence threshold (requests)",
+        "tamano_maximo_mib": "Maximum document size (MB)"
+      }
+    },
+    "calendar": {
+      "title": "Non-business days calendar",
+      "description": "The dates that do not count as business days when deadlines are calculated.",
+      "dateColumn": "Date",
+      "descriptionColumn": "Description",
+      "actionsColumn": "Actions",
+      "dateLabel": "Date, row {row}",
+      "descriptionLabel": "Description, row {row}",
+      "empty": "The calendar has no dates.",
+      "add": "Add date",
+      "remove": "Remove",
+      "removeRow": "Remove row {row}",
+      "restore": "Restore",
+      "restoreRow": "Restore row {row}",
+      "removed": "Will be removed when you save"
+    },
+    "causes": {
+      "title": "Absence causes",
+      "description": "Mark the causes that are offered and put them in the order students will see. Causes cannot be created, renamed or deleted.",
+      "moveUp": "Move {cause} up",
+      "moveDown": "Move {cause} down",
+      "deactivate": {
+        "title": "{count, plural, one {Deactivate the cause {causes}?} other {Deactivate the causes {causes}?}}",
+        "description": "It will no longer be offered for new requests. Requests that already have it keep it, and you can activate it again whenever you want.",
+        "confirm": "Yes, deactivate",
+        "cancel": "Cancel"
+      }
+    },
+    "map": {
+      "title": "Document type and cause",
+      "description": "Mark the causes each document type corresponds to. The system warns when the document of a request does not correspond to its cause.",
+      "otroNote": "This type corresponds to no cause and cannot be edited.",
+      "types": {
+        "constancia_medica": "Medical certificate",
+        "constancia_institucional": "Institutional certificate",
+        "otro": "Other"
+      }
+    },
+    "state": {
+      "saved": "The changes were saved.",
+      "unchanged": "There are no changes to save.",
+      "busy": "The system is busy and nothing was saved. Try again."
+    },
+    "errors": {
+      "unexpected": "Could not save, and nothing was changed. Try again.",
+      "invalid": "The value is not valid.",
+      "required": "This field is required. Enter a whole number between {min} and {max}.",
+      "not_integer": "Enter a whole number between {min} and {max}.",
+      "too_low": "The value must be at least {min}. Allowed range: {min} to {max}.",
+      "too_high": "The value must be at most {max}. Allowed range: {min} to {max}.",
+      "alert_not_below_remission": "The alert days must be fewer than the days of the remission deadline.",
+      "calendar": {
+        "date_invalid": "Enter a real date in the format YYYY-MM-DD.",
+        "date_duplicate": "A date cannot appear twice in the calendar.",
+        "description_too_long": "The description cannot exceed 120 characters.",
+        "too_many": "The calendar holds at most {max} dates.",
+        "invalid": "The calendar is not valid. Check the dates and the descriptions."
+      },
+      "causes": {
+        "no_active_cause": "At least one cause must stay active.",
+        "invalid": "The list of causes is not valid. It must include the five causes, once each, with positions 1 to 5."
+      },
+      "map": {
+        "invalid": "The table is not valid. Each document type accepts only the five causes, without repeats, and the type \"otro\" corresponds to no cause."
       }
     }
   }

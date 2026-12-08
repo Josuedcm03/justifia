@@ -3,6 +3,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import { DocumentRow } from "@/app/(dashboard)/review/[id]/document-row";
+import { InfoHint } from "@/components/info-hint";
 import { DeadlineBadge } from "@/app/(dashboard)/review/deadline-badge";
 import { templateKey } from "@/app/(dashboard)/review/template-key";
 import type {
@@ -16,9 +17,11 @@ import type { DeadlineStatus } from "@/lib/intake/business-days";
 import type { RevisionDiff, SectionMark } from "@/lib/intake/revision-diff";
 
 // The sections of the staff detail (RF-06, RF-08 b). Each one is a labelled
-// card, so a later section (the RF-14 document signals) is one more entry in
-// the page's stack. Sync components: next-intl resolves text and dates on the
-// server, and dates are shown in the business zone, not the server's.
+// card, stacked by the page. The extracted-data section (RF-11, RF-14) is in
+// its own file because it also carries the manual data form of each document
+// while the request is pending. Sync components: next-intl resolves text and
+// dates on the server, and dates are shown in the business zone, not the
+// server's.
 
 const BUSINESS_TIME_ZONE = "America/Managua";
 
@@ -47,10 +50,17 @@ export function useDates() {
 export function Section({
   id,
   title,
+  hint,
   children,
 }: {
   id: string;
   title: string;
+  /**
+   * Text that only explains how the section works. It opens from an "i" next to
+   * the title instead of taking a paragraph; a warning or an empty state never
+   * goes here.
+   */
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -58,9 +68,12 @@ export function Section({
       aria-labelledby={`${id}-title`}
       className="border-border bg-card shadow-soft flex flex-col gap-4 rounded-xl border p-6"
     >
-      <h2 id={`${id}-title`} className="text-headline scroll-mt-24">
-        {title}
-      </h2>
+      <div className="flex items-center gap-2">
+        <h2 id={`${id}-title`} className="text-headline scroll-mt-24">
+          {title}
+        </h2>
+        {hint ? <InfoHint>{hint}</InfoHint> : null}
+      </div>
       {children}
     </section>
   );
@@ -91,7 +104,7 @@ const STATE_TONES: Record<string, string> = {
   en_revision_coordinacion: "bg-muted text-muted-foreground",
 };
 
-function StatePill({ estado }: { estado: string }) {
+export function StatePill({ estado }: { estado: string }) {
   const t = useTranslations("review.detail.states");
   return (
     <span
@@ -105,14 +118,47 @@ function StatePill({ estado }: { estado: string }) {
   );
 }
 
-export function RequestSection({
-  detail,
+/**
+ * The line under the title of the staff detail: which request it is, then its
+ * state and, while it is pending, its RN-08 deadline with the date, all on one
+ * line so they are read before the card below (final UI audit).
+ */
+export function RequestSubtitle({
+  text,
+  estado,
   deadline,
 }: {
-  detail: RequestDetail;
+  /** "Request 6, presented Oct 29, 2026". */
+  text: string;
+  estado: string;
   /** Only for a pending request: the RN-08 state and its date. */
-  deadline: { status: DeadlineStatus; label: string; due: string } | null;
+  deadline: {
+    status: DeadlineStatus;
+    label: string;
+    /** Longer wording on hover, e.g. the alert window of a due-soon state. */
+    hint?: string;
+  } | null;
 }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span>{text}</span>
+      <span aria-hidden="true">·</span>
+      <StatePill estado={estado} />
+      {deadline ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <DeadlineBadge
+            status={deadline.status}
+            label={deadline.label}
+            title={deadline.hint}
+          />
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+export function RequestSection({ detail }: { detail: RequestDetail }) {
   const t = useTranslations("review.detail");
   const tCauses = useTranslations("intake.causes");
   const dates = useDates();
@@ -121,9 +167,6 @@ export function RequestSection({
   return (
     <Section id="request" title={t("sections.request")}>
       <dl className="grid gap-4 sm:grid-cols-2">
-        <Fact label={t("fields.state")}>
-          <StatePill estado={detail.estado} />
-        </Fact>
         <Fact label={t("fields.cause")}>
           {detail.causa ? tCauses(detail.causa) : notSet}
         </Fact>
@@ -138,16 +181,6 @@ export function RequestSection({
         {detail.reenviadaEn ? (
           <Fact label={t("fields.resubmitted")}>
             {dates.instant(detail.reenviadaEn)}
-          </Fact>
-        ) : null}
-        {deadline ? (
-          <Fact label={t("fields.deadline")}>
-            <div className="flex flex-col gap-1">
-              <DeadlineBadge status={deadline.status} label={deadline.label} />
-              <span className="text-muted-foreground text-xs">
-                {deadline.due}
-              </span>
-            </div>
           </Fact>
         ) : null}
       </dl>
@@ -173,19 +206,21 @@ export function StudentSection({
         <Fact label={t("fields.cif")}>{student.cif ?? notSet}</Fact>
         <Fact label={t("fields.career")}>{student.carrera ?? notSet}</Fact>
         <Fact label={t("fields.email")}>{student.correo ?? notSet}</Fact>
-        <Fact label={t("fields.consent")}>
-          {consent
-            ? t("consent.recorded", {
-                version: consent.version,
-                date: format.dateTime(consent.en, {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                  timeZone: BUSINESS_TIME_ZONE,
-                }),
-              })
-            : t("consent.notRecorded")}
-        </Fact>
       </dl>
+      {/* The consent is on record here (RF-01 d), but it is a footnote, not a
+          fact the secretary works with: one small muted line. */}
+      <p className="text-muted-foreground text-xs">
+        {consent
+          ? t("consent.line", {
+              version: consent.version,
+              date: format.dateTime(consent.en, {
+                dateStyle: "medium",
+                timeStyle: "short",
+                timeZone: BUSINESS_TIME_ZONE,
+              }),
+            })
+          : t("consent.lineNotRecorded")}
+      </p>
     </Section>
   );
 }
@@ -321,10 +356,13 @@ export function HistorySection({
   decisions,
   revisions,
   retired,
+  escalations,
 }: {
   decisions: readonly DetailDecision[];
   revisions: readonly DetailRevision[];
   retired: readonly RetiredDocument[];
+  /** How many escalation records the request has; they list in their section. */
+  escalations: number;
 }) {
   const t = useTranslations("review.detail");
   const dates = useDates();
@@ -370,6 +408,21 @@ export function HistorySection({
               />
             ))}
           </ul>
+        </div>
+      ) : null}
+      {escalations > 0 ? (
+        // The escalations have their own section; this only points to it and
+        // carries no note or answer text (FE-5).
+        <div className="flex flex-col gap-1">
+          <p className="text-muted-foreground text-sm">
+            {t("history.escalations", { count: escalations })}
+          </p>
+          <a
+            href="#escalation-title"
+            className="text-primary inline-flex min-h-11 w-fit items-center font-medium underline underline-offset-4"
+          >
+            {t("history.escalationsLink")}
+          </a>
         </div>
       ) : null}
     </Section>
@@ -448,10 +501,7 @@ export function ChangesSection({
   ] as const;
 
   return (
-    <Section id="changes" title={t("title")}>
-      <p className="text-muted-foreground max-w-prose text-sm">
-        {t("description")}
-      </p>
+    <Section id="changes" title={t("title")} hint={t("description")}>
       <ul className="flex flex-col gap-3">
         {marks.map(([key, mark]) => (
           <li

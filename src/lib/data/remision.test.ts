@@ -31,6 +31,7 @@ import {
   claimRemission,
   completeBlocked,
   completeFailed,
+  completeNotConfigured,
   completeSent,
   findApprovingSecretaryId,
   findTeacherEmail,
@@ -328,6 +329,53 @@ describe("guarded completion by claim id (TR-6)", () => {
         motivo: "adjuntos_exceden_limite",
       },
     });
+  });
+
+  it("releases an unconfigured attempt as pendiente, gives it back and writes no audit row", async () => {
+    const double = use([{ kind: "update", rows: [{ id: 31 }] }]);
+
+    const done = await completeNotConfigured(
+      { ...claim, motivoCodigo: "error_envio" },
+      { now: NOW, actorId: ACTOR },
+    );
+
+    expect(done).toBe(true);
+    const set = double.log[0].set as Record<string, unknown>;
+    expect(render(set.intentos).sql).toBe(
+      'greatest("Remision"."Intentos" - 1, 0)',
+    );
+    expect({ ...set, intentos: undefined }).toEqual({
+      estado: "pendiente",
+      motivoCodigo: "error_envio",
+      intentos: undefined,
+      reclamoId: null,
+      reclamadaEn: null,
+      actualizadaEn: NOW,
+    });
+    expect(insertAuditMock).not.toHaveBeenCalled();
+  });
+
+  it("clears the blocker of a bloqueada remission released unconfigured", async () => {
+    const double = use([{ kind: "update", rows: [{ id: 31 }] }]);
+
+    await completeNotConfigured(
+      { ...claim, estado: "bloqueada", motivoCodigo: "sin_correo" },
+      { now: NOW, actorId: ACTOR },
+    );
+
+    expect(double.log[0].set).toMatchObject({
+      estado: "pendiente",
+      motivoCodigo: null,
+    });
+  });
+
+  it("reports a lost claim when the unconfigured release matches no row", async () => {
+    use([{ kind: "update", rows: [] }]);
+
+    await expect(
+      completeNotConfigured(claim, { now: NOW, actorId: ACTOR }),
+    ).resolves.toBe(false);
+    expect(insertAuditMock).not.toHaveBeenCalled();
   });
 
   it("writes no audit row for a stale failure or block", async () => {

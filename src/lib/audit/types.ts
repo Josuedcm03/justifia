@@ -1,3 +1,5 @@
+import type { InscripcionStatusFilter } from "@/lib/catalog/types";
+import type { DocumentDataField } from "@/lib/document-data/types";
 import type { Causa } from "@/lib/intake/causes";
 import type {
   EscalationReason,
@@ -12,6 +14,7 @@ import type {
   RemissionTrigger,
 } from "@/lib/remission/states";
 import type { EntityCounts, EntityName } from "@/lib/import/types";
+import type { ParameterKey } from "@/lib/parameters/registry";
 import type { RolUsuario } from "@/lib/validations/auth";
 
 // PURE. No db, no clock, no I/O (decisions 18, 22). Types and constants only:
@@ -51,6 +54,8 @@ export const AUDIT_ACTIONS = [
   "inscripcion.creada",
   "inscripcion.reactivada",
   "inscripcion.desactivada",
+  "inscripcion.lista.consultada",
+  "inscripcion.estudiantes.consultada",
   "solicitud.ranking.consultado",
   "solicitud.reporte.consultado",
   "solicitud.reporte.descargado",
@@ -62,6 +67,11 @@ export const AUDIT_ACTIONS = [
   "escalamiento.notificacion_bloqueada",
   "escalamiento.notificacion_reenviada",
   "escalamiento.cola.consultada",
+  "usuario.cancelado",
+  "documento.datos_registrados",
+  "usuario.desactivado",
+  "usuario.reactivado",
+  "parametro.actualizado",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -77,7 +87,8 @@ export type AuditEntityType =
   | "Remision"
   | "Inscripcion"
   | "Escalamiento"
-  | "Carrera";
+  | "Carrera"
+  | "Parametro";
 
 /** Coordination report events (coordination-reports, RF-17 e, RNF-06). The
  *  period code (or "all"), and counts only: no name, CIF, request id or search
@@ -131,13 +142,20 @@ type ImportAppliedPayload = {
   gruposManualesDesactivados: number;
 };
 
-type UserChangedPayload = {
-  /** FIELD NAMES ONLY — never values (RNF-05, decision 22). */
+/** FIELD NAMES ONLY — never values (RNF-05, decision 22). The origin is the
+ *  import (with its digest) or a manual write (no digest). */
+type UserChangedPayload = CatalogRecordPayload<AuditableUserField> & {
+  rol: RolUsuario;
+};
+
+/** The payload of `usuario.creado` (RNF-06 a). It is the only user payload
+ *  that admits the origin `registro`: the self-registration of a student
+ *  (register-audit, D3). Field names only, like every user payload. */
+type UserCreatedPayload = {
+  /** FIELD NAMES ONLY, never values (RNF-05). */
   campos: readonly AuditableUserField[];
   rol: RolUsuario;
-  origen: "importacion";
-  importacionSha256: string;
-};
+} & AccountCreationOrigin;
 
 /**
  * Counts and the consent version code: no cause, dates or student data
@@ -306,6 +324,42 @@ type NoticeResentPayload = {
  *  request ids (RNF-06). */
 type CoordinatorQueueReadPayload = { total: number };
 
+/** Retention event (data-retention, RNF-04, RN-27, RNF-06). Counts and the
+ *  closed reason code only: never a name, email, CIF, free text, request id
+ *  or credential of the cancelled student. */
+type AccountCancelledPayload = {
+  motivo: "retencion_5_anios";
+  solicitudes: number;
+  documentos: number;
+};
+
+/** Manual document data event (manual-document-data, MD-33, RNF-06). The
+ *  document is the entity; the payload holds the request id and the NAMES of
+ *  the fields that changed, from the closed list. Never a value: the name,
+ *  issuer and dates are personal data, and a cleared value is named like any
+ *  other change. */
+type DocumentDataRecordedPayload = {
+  solicitudId: number;
+  campos: readonly DocumentDataField[];
+};
+
+/** What a parameter payload may hold (normative-parameters, NP-AUD-3): the
+ *  integer of a scalar, the causes with flag and position, the type-to-causes
+ *  table, or the ISO dates of the calendar. Never a description or free text. */
+export type AuditParameterValue =
+  | number
+  | readonly string[]
+  | readonly { codigo: Causa; activa: boolean; posicion: number }[]
+  | Readonly<Record<string, readonly Causa[]>>;
+
+/** The key and its value in force before and after: institutional values, not
+ *  personal data (D4). */
+type ParameterChangedPayload = {
+  clave: ParameterKey;
+  antes: AuditParameterValue;
+  despues: AuditParameterValue;
+};
+
 /** Closed lists for the manual catalog events. A field not named here can
  *  never be reported as changed (AL-PAY). */
 export const AUDITABLE_ASIGNATURA_FIELDS = [
@@ -336,6 +390,12 @@ export type AuditableGrupoField = (typeof AUDITABLE_GRUPO_FIELDS)[number];
 export type AuditOrigin =
   { origen: "manual" } | { origen: "importacion"; importacionSha256: string };
 
+/** The origins of an account creation: those of every other write, plus the
+ *  self-registration at `/register`. It is wider than `AuditOrigin` on purpose:
+ *  only `usuario.creado` may claim `registro`, so no catalog or other user event
+ *  can (register-audit, D3). */
+export type AccountCreationOrigin = AuditOrigin | { origen: "registro" };
+
 type CatalogRecordPayload<F extends string> = {
   /** FIELD NAMES ONLY — never values (RNF-05). */
   campos: readonly F[];
@@ -350,6 +410,19 @@ type InscripcionPayload = {
   motivo?: "baja" | "reemplazo";
 };
 
+/** Staff reads of the inscriptions (catalog-schedule, D10, RNF-06 a). The
+ *  entity is the caller's faculty. Closed values only: the period code, the
+ *  status filter, which filters are present as booleans, the page and the rows
+ *  returned. Never the search text, a student id, name or CIF, a group or
+ *  asignatura id typed as a filter, or a count of requests. */
+export type InscripcionReadPayload = {
+  periodo: string;
+  status: InscripcionStatusFilter;
+  filters: { q: boolean; asignatura: boolean; grupo: boolean };
+  page: number;
+  total: number;
+};
+
 /** Closed discriminated union. Built ONLY by `src/lib/audit/events.ts`.
  *  `actorId` and `ocurridoEn` are NOT on this type: the actor is supplied by
  *  the writer from the session, and the timestamp is the column default, so
@@ -362,7 +435,14 @@ export type AuditEvent =
       datos: ImportAppliedPayload;
     }
   | {
-      accion: "usuario.creado" | "usuario.actualizado";
+      accion: "usuario.creado";
+      entidadTipo: "Usuario";
+      entidadId: number;
+      datos: UserCreatedPayload;
+    }
+  | {
+      accion:
+        "usuario.actualizado" | "usuario.desactivado" | "usuario.reactivado";
       entidadTipo: "Usuario";
       entidadId: number;
       datos: UserChangedPayload;
@@ -497,6 +577,15 @@ export type AuditEvent =
       datos: InscripcionPayload;
     }
   | {
+      // The entity is the caller's faculty: the list and the student search
+      // are scopes, not a student.
+      accion:
+        "inscripcion.lista.consultada" | "inscripcion.estudiantes.consultada";
+      entidadTipo: "Facultad";
+      entidadId: number;
+      datos: InscripcionReadPayload;
+    }
+  | {
       // The entity is the coordinator's career: the dashboard is a scope.
       accion: "solicitud.ranking.consultado";
       entidadTipo: "Carrera";
@@ -558,4 +647,25 @@ export type AuditEvent =
       entidadTipo: "Carrera";
       entidadId: number;
       datos: CoordinatorQueueReadPayload;
+    }
+  | {
+      // The entity is the cancelled student. Written only by the retention run,
+      // under the system actor.
+      accion: "usuario.cancelado";
+      entidadTipo: "Usuario";
+      entidadId: number;
+      datos: AccountCancelledPayload;
+    }
+  | {
+      accion: "documento.datos_registrados";
+      entidadTipo: "DocumentoRespaldo";
+      entidadId: number;
+      datos: DocumentDataRecordedPayload;
+    }
+  | {
+      // The key is in the payload, so no entity id: the row is not a record.
+      accion: "parametro.actualizado";
+      entidadTipo: "Parametro";
+      entidadId: null;
+      datos: ParameterChangedPayload;
     };

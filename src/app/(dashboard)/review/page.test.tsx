@@ -8,6 +8,7 @@ import {
   type Locale,
 } from "@/app/(dashboard)/review/test-support";
 import { ACCESS_DENIED_PATH, PASSWORD_CHANGE_PATH } from "@/lib/auth/routes";
+import { DEFAULT_PARAMETERS } from "@/lib/parameters/registry";
 import { rolesUsuario } from "@/lib/validations/auth";
 
 vi.mock("server-only", () => ({}));
@@ -21,6 +22,7 @@ const {
   approvedMock,
   queueReadMock,
   signalsMock,
+  parametersMock,
   state,
 } = vi.hoisted(() => ({
   redirectMock: vi.fn((path: string) => {
@@ -33,6 +35,7 @@ const {
   approvedMock: vi.fn(),
   queueReadMock: vi.fn(),
   signalsMock: vi.fn(),
+  parametersMock: vi.fn(),
   state: { locale: "en" as Locale },
 }));
 
@@ -56,6 +59,10 @@ vi.mock("@/lib/data/request-reads", () => ({
   recordQueueRead: queueReadMock,
 }));
 vi.mock("@/lib/data/signals", () => ({ loadSignals: signalsMock }));
+// The loader is the only source of the calendar and the RN-08 rules (A11).
+vi.mock("@/lib/parameters/loader", () => ({
+  getNormativeParameters: parametersMock,
+}));
 vi.mock("next-intl/server", async () =>
   (await import("@/app/(dashboard)/review/test-support")).serverIntl(state),
 );
@@ -67,6 +74,7 @@ function row(overrides: Partial<Record<string, unknown>> = {}) {
     estudianteCif: "2021-0042",
     estudianteCarrera: "Ingenieria de Sistemas",
     asignaturas: 3,
+    asignaturaNombres: ["Calculo I", "Fisica", "Quimica"],
     clockStart: new Date("2026-10-08T15:00:00Z"),
     reenviada: false,
     deadline: "2026-10-12",
@@ -97,6 +105,8 @@ async function renderPage(
 }
 
 const en = messages.en.review.queue;
+/** The alert badge text at the Reglamento alert of 1 business day. */
+const DUE_SOON = "Due within 1 business day";
 
 beforeAll(async () => {
   // The first dynamic import transforms the whole page tree.
@@ -120,6 +130,12 @@ beforeEach(() => {
   queueReadMock.mockResolvedValue(undefined);
   signalsMock.mockReset();
   signalsMock.mockRejectedValue(new Error("the queue must never read signals"));
+  parametersMock.mockReset();
+  parametersMock.mockResolvedValue({
+    values: DEFAULT_PARAMETERS,
+    fallback: [],
+    degraded: false,
+  });
 });
 
 describe("ReviewQueuePage access (RNF-01)", () => {
@@ -145,6 +161,7 @@ describe("ReviewQueuePage access (RNF-01)", () => {
       expect(scopeMock).not.toHaveBeenCalled();
       expect(queueMock).not.toHaveBeenCalled();
       expect(queueReadMock).not.toHaveBeenCalled();
+      expect(parametersMock).not.toHaveBeenCalled();
     },
   );
 
@@ -153,6 +170,7 @@ describe("ReviewQueuePage access (RNF-01)", () => {
 
     await expect(renderPage()).rejects.toThrow("REDIRECT:/login");
     expect(queueMock).not.toHaveBeenCalled();
+    expect(parametersMock).not.toHaveBeenCalled();
   });
 
   it("sends a flagged secretaria to the change screen first", async () => {
@@ -180,6 +198,7 @@ describe("ReviewQueuePage without a faculty (fail closed)", () => {
     expect(screen.queryByText("Ana Lopez")).toBeNull();
     expect(queueMock).not.toHaveBeenCalled();
     expect(queueReadMock).not.toHaveBeenCalled();
+    expect(parametersMock).not.toHaveBeenCalled();
   });
 });
 
@@ -204,6 +223,7 @@ describe("ReviewQueuePage list (RF-06)", () => {
           estudianteCif: "2022-0100",
           estudianteCarrera: "Derecho",
           asignaturas: 1,
+          asignaturaNombres: ["Quimica"],
         }),
       ],
       calendarLoaded: true,
@@ -229,10 +249,24 @@ describe("ReviewQueuePage list (RF-06)", () => {
     expect(rows[0]).toHaveTextContent("Ana Lopez");
     expect(rows[0]).toHaveTextContent("2021-0042");
     expect(rows[0]).toHaveTextContent("Ingenieria de Sistemas");
-    expect(rows[0]).toHaveTextContent("3 subjects");
+    // The first subject and the rest as "+N"; the full list is for screen
+    // readers and the hover tooltip.
+    expect(rows[0]).toHaveTextContent("Calculo I +2");
+    expect(rows[0]).toHaveTextContent("Calculo I, Fisica, Quimica");
     expect(rows[1]).toHaveTextContent("Luis Mora");
-    expect(rows[1]).toHaveTextContent("1 subject");
-    expect(rows[1]).not.toHaveTextContent("1 subjects");
+    expect(rows[1]).toHaveTextContent("Quimica");
+    expect(rows[1]).not.toHaveTextContent("+");
+  });
+
+  it("shows the number of subjects as 0 when the request has no class rows", async () => {
+    queueMock.mockResolvedValue({
+      rows: [row({ asignaturas: 0, asignaturaNombres: [] })],
+      calendarLoaded: true,
+    });
+
+    await renderPage();
+
+    expect(screen.getByRole("table")).toHaveTextContent("0 subjects");
   });
 
   it("repeats every row as a stacked card for narrow screens", async () => {
@@ -242,7 +276,9 @@ describe("ReviewQueuePage list (RF-06)", () => {
     const card = within(list).getAllByRole("listitem")[0];
     expect(card).toHaveTextContent("Ana Lopez");
     expect(card).toHaveTextContent("2021-0042");
-    expect(card).toHaveTextContent(en.deadline.onTime);
+    // Cards have no hover, so they list every subject.
+    expect(card).toHaveTextContent("Calculo I, Fisica, Quimica");
+    expect(card).toHaveTextContent("Due Oct 12");
     expect(
       within(card).getByRole("link", { name: "Review request from Ana Lopez" }),
     ).toHaveAttribute("href", "/review/12");
@@ -296,7 +332,8 @@ describe("ReviewQueuePage list (RF-06)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       messages.es.review.queue.title,
     );
-    expect(screen.getAllByText("3 asignaturas").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Calculo I/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Vence 12 oct/).length).toBeGreaterThan(0);
   });
 });
 
@@ -332,13 +369,146 @@ describe("ReviewQueuePage search", () => {
       screen.getByRole("link", { name: en.noResults.clear }),
     ).toHaveAttribute("href", "/review");
   });
+
+  it("searches the name and the CIF only, not the career", async () => {
+    await renderPage({ q: "ingenieria" });
+
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("No results for “ingenieria”")).toBeInTheDocument();
+  });
+
+  it("keeps the toolbar inside the same frame as the table", async () => {
+    await renderPage();
+
+    const search = screen.getByRole("search", { name: en.search.label });
+    const table = screen.getByRole("table");
+    const frame = search.closest("div.md\\:overflow-hidden");
+    expect(frame).not.toBeNull();
+    expect(frame).toContainElement(table);
+  });
+});
+
+describe("ReviewQueuePage career and deadline filters", () => {
+  const rows = () => [
+    row({ id: 1, status: "vencida" }),
+    row({
+      id: 2,
+      estudianteNombre: "Luis Ruiz",
+      estudianteCif: "2021-0099",
+      estudianteCarrera: "Derecho",
+      status: "por_vencer",
+    }),
+    row({
+      id: 3,
+      estudianteNombre: "Rosa Mena",
+      estudianteCif: "2021-0100",
+      estudianteCarrera: "Derecho",
+      status: "en_plazo",
+    }),
+  ];
+
+  beforeEach(() => {
+    queueMock.mockResolvedValue({ rows: rows(), calendarLoaded: true });
+  });
+
+  const tableRows = () =>
+    within(screen.getByRole("table"))
+      .getAllByRole("row")
+      .slice(1)
+      .map((tr) => tr.textContent ?? "");
+
+  it("offers every career present once, plus All, and the four deadline choices", async () => {
+    await renderPage();
+
+    const career = screen.getByLabelText(en.filters.career.label);
+    expect(
+      within(career)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([en.filters.career.all, "Derecho", "Ingenieria de Sistemas"]);
+    const deadline = screen.getByLabelText(en.filters.deadline.label);
+    expect(
+      within(deadline)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([
+      en.filters.deadline.all,
+      en.filters.deadline.vencida,
+      en.filters.deadline.por_vencer,
+      en.filters.deadline.en_plazo,
+    ]);
+  });
+
+  it("filters by career and marks the choice in the select", async () => {
+    await renderPage({ carrera: "Derecho" });
+
+    expect(tableRows()).toHaveLength(2);
+    expect(tableRows().join(" ")).not.toContain("Ana Lopez");
+    expect(screen.getByLabelText(en.filters.career.label)).toHaveValue(
+      "Derecho",
+    );
+  });
+
+  it("ignores a career no row has", async () => {
+    await renderPage({ carrera: "Astrologia" });
+
+    expect(tableRows()).toHaveLength(3);
+    expect(screen.getByLabelText(en.filters.career.label)).toHaveValue("");
+  });
+
+  it.each([
+    ["vencida", "Ana Lopez"],
+    ["por_vencer", "Luis Ruiz"],
+    ["en_plazo", "Rosa Mena"],
+  ] as const)("filters by the %s deadline", async (plazo, name) => {
+    await renderPage({ plazo });
+
+    expect(tableRows()).toHaveLength(1);
+    expect(tableRows()[0]).toContain(name);
+    expect(screen.getByLabelText(en.filters.deadline.label)).toHaveValue(plazo);
+  });
+
+  it("ignores an unknown deadline value", async () => {
+    await renderPage({ plazo: "pronto" });
+
+    expect(tableRows()).toHaveLength(3);
+  });
+
+  it("combines the search, the career and the deadline", async () => {
+    await renderPage({ q: "rosa", carrera: "Derecho", plazo: "en_plazo" });
+
+    expect(tableRows()).toHaveLength(1);
+    expect(tableRows()[0]).toContain("Rosa Mena");
+    expect(screen.getByRole("status")).toHaveTextContent("1 result");
+  });
+
+  it("shows a no-results state and keeps the toolbar when the filters match nothing", async () => {
+    await renderPage({ carrera: "Derecho", plazo: "vencida" });
+
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText(en.noResults.titleFiltered)).toBeInTheDocument();
+    expect(screen.getByRole("search", { name: en.search.label })).toBeVisible();
+  });
+
+  it("keeps the first-due mark on the head of the whole queue, not of the filter", async () => {
+    await renderPage({ plazo: "en_plazo" });
+
+    expect(screen.queryByText("Due first")).toBeNull();
+  });
+
+  it("still audits the whole queue, whatever the filters hide", async () => {
+    await renderPage({ plazo: "vencida", carrera: "Derecho" });
+
+    expect(queueReadMock).toHaveBeenCalledTimes(1);
+    expect(queueReadMock).toHaveBeenCalledWith(7, 4, 3, "pendiente");
+  });
 });
 
 describe("ReviewQueuePage deadline badges (RN-08, RF-06 b)", () => {
   it.each([
-    ["en_plazo", en.deadline.onTime],
-    ["por_vencer", en.deadline.dueSoon],
-    ["vencida", en.deadline.overdue],
+    ["en_plazo", "Due Oct 12"],
+    ["por_vencer", "Due soon · Oct 12"],
+    ["vencida", "Overdue · Oct 12"],
   ] as const)("always writes the %s state as text", async (status, label) => {
     queueMock.mockResolvedValue({
       rows: [row({ status })],
@@ -349,21 +519,22 @@ describe("ReviewQueuePage deadline badges (RN-08, RF-06 b)", () => {
 
     const cell = within(screen.getByRole("table")).getAllByRole("row")[1];
     expect(cell).toHaveTextContent(label);
-    for (const other of [
-      en.deadline.onTime,
-      en.deadline.dueSoon,
-      en.deadline.overdue,
-    ].filter((text) => text !== label)) {
+    for (const other of ["Due soon", "Overdue"].filter(
+      (text) => !label.startsWith(text),
+    )) {
       expect(cell).not.toHaveTextContent(other);
     }
   });
 
-  it("names the deadline date next to the badge", async () => {
+  it("puts the state and the date on one line, with no separate due line", async () => {
     await renderPage();
 
-    expect(
+    const cells = within(
       within(screen.getByRole("table")).getAllByRole("row")[1],
-    ).toHaveTextContent("Due Oct 12, 2026");
+    ).getAllByRole("cell");
+    expect(cells[4]).toHaveTextContent("Due Oct 12");
+    expect(cells[4].querySelectorAll(".rounded-full")).toHaveLength(1);
+    expect(screen.queryByText(/Due Oct 12, 2026/)).toBeNull();
   });
 
   it("notes that the calendar is not loaded, muted, and only then", async () => {
@@ -377,6 +548,116 @@ describe("ReviewQueuePage deadline badges (RN-08, RF-06 b)", () => {
     await renderPage();
     expect(screen.queryByText(en.calendarNotLoaded)).toBeNull();
   });
+});
+
+describe("ReviewQueuePage reads the parameters in force (RR-QUEUE, NP-10, NP-15)", () => {
+  const inForce = {
+    ...DEFAULT_PARAMETERS,
+    remissionBusinessDays: 3,
+    alertBusinessDays: 2,
+    nonWorkingDays: [{ fecha: "2030-06-15", descripcion: null }],
+  };
+
+  beforeEach(() => {
+    parametersMock.mockResolvedValue({
+      values: inForce,
+      fallback: [],
+      degraded: false,
+    });
+  });
+
+  it("loads the parameters once and hands the queue the calendar and the rules", async () => {
+    await renderPage();
+
+    expect(parametersMock).toHaveBeenCalledTimes(1);
+    expect(queueMock).toHaveBeenCalledTimes(1);
+    const [scope, now, calendar, rules] = queueMock.mock.calls[0];
+    expect(scope).toEqual({ kind: "facultad", facultadId: 4 });
+    expect(now).toBeInstanceOf(Date);
+    expect(calendar.isNonWorkingDay("2030-06-15")).toBe(true);
+    expect(calendar.isNonWorkingDay("2026-12-25")).toBe(false);
+    expect(calendar.coversYear(2030)).toBe(true);
+    expect(calendar.coversYear(2026)).toBe(false);
+    expect(rules).toEqual({ remissionBusinessDays: 3, alertBusinessDays: 2 });
+  });
+
+  it.each(["en_revision_coordinacion", "aprobada"])(
+    "reads no parameters for the %s tab, which has no deadline",
+    async (estado) => {
+      await renderPage({ estado });
+
+      expect(parametersMock).not.toHaveBeenCalled();
+      expect(queueMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("shows the coverage notice when the loaded calendar covers no year of the read, as text and with the rows listed", async () => {
+    queueMock.mockImplementation(async (_scope, _now, calendar) => ({
+      rows: [row()],
+      calendarLoaded: calendar.coversYear(2026),
+    }));
+
+    await renderPage();
+
+    expect(screen.getByText(en.calendarNotLoaded)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("table")).toHaveTextContent("Ana Lopez");
+  });
+
+  it("shows no coverage notice once the loaded calendar covers the year", async () => {
+    parametersMock.mockResolvedValue({
+      values: {
+        ...inForce,
+        nonWorkingDays: [{ fecha: "2026-12-25", descripcion: null }],
+      },
+      fallback: [],
+      degraded: false,
+    });
+    queueMock.mockImplementation(async (_scope, _now, calendar) => ({
+      rows: [row()],
+      calendarLoaded: calendar.coversYear(2026),
+    }));
+
+    await renderPage();
+
+    expect(screen.queryByText(en.calendarNotLoaded)).toBeNull();
+  });
+
+  it.each([
+    ["en", 0, "Due today"],
+    ["en", 1, "Due within 1 business day"],
+    ["en", 2, "Due within 2 business days"],
+    ["en", 5, "Due within 5 business days"],
+    ["es", 0, "Vence hoy"],
+    ["es", 1, "Vence en 1 d\u00eda h\u00e1bil o menos"],
+    ["es", 3, "Vence en 3 d\u00edas h\u00e1biles o menos"],
+  ] as const)(
+    "words the alert badge in %s for %d alert days: %s",
+    async (locale, days, text) => {
+      state.locale = locale;
+      parametersMock.mockResolvedValue({
+        values: { ...inForce, alertBusinessDays: days },
+        fallback: [],
+        degraded: false,
+      });
+      queueMock.mockResolvedValue({
+        rows: [row({ status: "por_vencer" })],
+        calendarLoaded: true,
+      });
+
+      await renderPage();
+
+      // The alert window moved to the hover wording of the badge; the visible
+      // text is the state and the date.
+      const cell = within(screen.getByRole("table")).getAllByRole("row")[1];
+      expect(cell).toHaveTextContent(
+        locale === "en" ? "Due soon" : "Por vencer",
+      );
+      expect(screen.getAllByTitle(text).length).toBeGreaterThan(0);
+      // The rendered text never shows the raw placeholder.
+      expect(cell).not.toHaveTextContent("{days");
+    },
+  );
 });
 
 describe("ReviewQueuePage audited read (SR-11)", () => {
@@ -627,14 +908,30 @@ describe("ReviewQueuePage state tabs (RF-06, RF-10, RF-15, E14)", () => {
       expect(rows[3]).toHaveTextContent(notice.pendienteFallido);
     });
 
+    it("shows the label of the motive otro in the reason column (FE-9)", async () => {
+      coordinationMock.mockResolvedValue({
+        rows: [coordinationRow({ id: 25, motivo: "otro" })],
+      });
+
+      await renderPage({ estado: "en_revision_coordinacion" });
+
+      const rows = within(screen.getByRole("table"))
+        .getAllByRole("row")
+        .slice(1);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveTextContent(
+        messages.en.review.escalation.reasons.otro,
+      );
+      expect(messages.en.review.escalation.reasons.otro).toBe("Other");
+      expect(rows[0]).not.toHaveTextContent(
+        messages.en.review.escalation.reasons.sospecha_documento,
+      );
+    });
+
     it("marks no alert or overdue state and links each row to its detail without prefetch", async () => {
       await renderPage({ estado: "en_revision_coordinacion" });
 
-      for (const text of [
-        en.deadline.onTime,
-        en.deadline.dueSoon,
-        en.deadline.overdue,
-      ]) {
+      for (const text of [en.deadline.onTime, DUE_SOON, en.deadline.overdue]) {
         expect(screen.queryByText(text)).toBeNull();
       }
       expect(screen.queryByText(/^Due /)).toBeNull();
@@ -714,7 +1011,7 @@ describe("ReviewQueuePage state tabs (RF-06, RF-10, RF-15, E14)", () => {
       await renderPage({ estado: "aprobada" });
 
       expect(screen.queryByText(en.deadline.overdue)).toBeNull();
-      expect(screen.queryByText(en.deadline.dueSoon)).toBeNull();
+      expect(screen.queryByText(DUE_SOON)).toBeNull();
       expect(screen.queryByText(/^Due /)).toBeNull();
     });
 
@@ -856,5 +1153,291 @@ describe("ReviewQueuePage carries no signal (RN-15)", () => {
       .filter((href) => /^\/review\/\d+$/.test(href ?? ""));
     expect(hrefs).toEqual(["/review/12", "/review/13", "/review/14"]);
     expect(signalsMock).not.toHaveBeenCalled();
+  });
+});
+
+// flow-experience S2 (RF-06 a, b; FE-1, FE-2): the queue states how it is
+// ordered and marks the request that is due first. The literals are on purpose:
+// they pin the copy, not just the catalog key.
+describe("ReviewQueuePage order and first-due mark (FE-1, FE-2, RF-06)", () => {
+  const FIRST_DUE = { en: "Due first", es: "Vence primero" } as const;
+
+  function layouts() {
+    return {
+      table: screen.queryByRole("table"),
+      cards: screen.queryByRole("list", { name: en.caption }),
+    };
+  }
+
+  function marksIn(root: HTMLElement | null) {
+    return root ? within(root).queryAllByText(FIRST_DUE[state.locale]) : [];
+  }
+
+  function threeRows() {
+    return [
+      row({ id: 12 }),
+      row({
+        id: 13,
+        estudianteNombre: "Luis Ruiz",
+        estudianteCif: "2021-0099",
+      }),
+      row({
+        id: 14,
+        estudianteNombre: "Rosa Mena",
+        estudianteCif: "2021-0100",
+      }),
+    ];
+  }
+
+  describe("the description of the tab", () => {
+    it("names the deadline, soonest first, and no presentation age (en)", async () => {
+      await renderPage();
+
+      expect(
+        screen.getByText(
+          "Pending requests of your faculty, ordered by deadline: the one due first comes first.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/oldest|newest/i)).toBeNull();
+    });
+
+    it("names the deadline, soonest first, and no presentation age (es)", async () => {
+      state.locale = "es";
+
+      await renderPage();
+
+      expect(
+        screen.getByText(
+          "Solicitudes pendientes de su facultad, ordenadas por vencimiento del plazo: primero la que vence antes.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/más antigua|más reciente/i)).toBeNull();
+    });
+
+    it("keeps the descriptions of the other two tabs", async () => {
+      queueMock.mockResolvedValue({ rows: [], calendarLoaded: true });
+      coordinationMock.mockResolvedValue({ rows: [coordinationRow()] });
+      approvedMock.mockResolvedValue({ rows: [approvedRow()] });
+
+      const first = await renderPage({ estado: "en_revision_coordinacion" });
+      expect(
+        screen.getByText(
+          "Requests escalated to the career coordination, oldest first.",
+        ),
+      ).toBeInTheDocument();
+      first.unmount();
+
+      await renderPage({ estado: "aprobada" });
+      expect(
+        screen.getByText("Approved requests from your faculty, newest first."),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("the mark", () => {
+    it("is on row 1 only, once in the table and once in the cards", async () => {
+      queueMock.mockResolvedValue({ rows: threeRows(), calendarLoaded: true });
+
+      await renderPage();
+
+      const { table, cards } = layouts();
+      expect(marksIn(table)).toHaveLength(1);
+      expect(marksIn(cards)).toHaveLength(1);
+      const tableRows = within(table as HTMLElement)
+        .getAllByRole("row")
+        .slice(1);
+      expect(tableRows[0]).toHaveTextContent(FIRST_DUE.en);
+      expect(tableRows[1]).not.toHaveTextContent(FIRST_DUE.en);
+      expect(tableRows[2]).not.toHaveTextContent(FIRST_DUE.en);
+      const items = within(cards as HTMLElement).getAllByRole("listitem");
+      expect(items[0]).toHaveTextContent(FIRST_DUE.en);
+      expect(items[1]).not.toHaveTextContent(FIRST_DUE.en);
+      expect(items[2]).not.toHaveTextContent(FIRST_DUE.en);
+    });
+
+    it("is text in the accessible name of the row of the table", async () => {
+      queueMock.mockResolvedValue({ rows: threeRows(), calendarLoaded: true });
+
+      await renderPage();
+
+      const marked = within(screen.getByRole("table")).getAllByRole("row", {
+        name: /Due first/,
+      });
+      expect(marked).toHaveLength(1);
+      expect(marked[0]).toHaveTextContent("Ana Lopez");
+    });
+
+    it("keeps the overdue and due-soon marks next to it", async () => {
+      queueMock.mockResolvedValue({
+        rows: [
+          row({ status: "vencida" }),
+          row({ id: 13, status: "por_vencer" }),
+        ],
+        calendarLoaded: true,
+      });
+
+      await renderPage();
+
+      const rows = within(screen.getByRole("table")).getAllByRole("row");
+      expect(rows[1]).toHaveTextContent(FIRST_DUE.en);
+      expect(rows[1]).toHaveTextContent("Overdue · Oct 12");
+      expect(rows[2]).toHaveTextContent("Due soon · Oct 12");
+      expect(rows[2]).not.toHaveTextContent(FIRST_DUE.en);
+    });
+
+    it("goes to id 4 alone when two overdue requests share the deadline (4.9 RF-06)", async () => {
+      const same = { deadline: "2026-10-09", status: "vencida" };
+      queueMock.mockResolvedValue({
+        rows: [row({ id: 4, ...same }), row({ id: 7, ...same })],
+        calendarLoaded: true,
+      });
+
+      await renderPage();
+
+      const { table, cards } = layouts();
+      const tableRows = within(table as HTMLElement)
+        .getAllByRole("row")
+        .slice(1);
+      expect(within(tableRows[0]).getByRole("link")).toHaveAttribute(
+        "href",
+        "/review/4",
+      );
+      expect(tableRows[0]).toHaveTextContent(FIRST_DUE.en);
+      expect(tableRows[1]).not.toHaveTextContent(FIRST_DUE.en);
+      expect(tableRows[0]).toHaveTextContent(en.deadline.overdue);
+      expect(tableRows[1]).toHaveTextContent(en.deadline.overdue);
+      expect(marksIn(cards)).toHaveLength(1);
+      expect(marksIn(table)).toHaveLength(1);
+    });
+
+    it("follows the position the queue gave, not the date of presentation", async () => {
+      // A was presented first but its paused days push the deadline later; the
+      // queue read already lists B first, so B is the one due first.
+      queueMock.mockResolvedValue({
+        rows: [
+          row({
+            id: 2,
+            clockStart: new Date("2026-10-13T15:00:00Z"),
+            deadline: "2026-10-16",
+          }),
+          row({
+            id: 1,
+            clockStart: new Date("2026-10-12T15:00:00Z"),
+            deadline: "2026-10-19",
+          }),
+        ],
+        calendarLoaded: true,
+      });
+
+      await renderPage();
+
+      const tableRows = within(screen.getByRole("table"))
+        .getAllByRole("row")
+        .slice(1);
+      expect(within(tableRows[0]).getByRole("link")).toHaveAttribute(
+        "href",
+        "/review/2",
+      );
+      expect(tableRows[0]).toHaveTextContent(FIRST_DUE.en);
+      expect(tableRows[1]).not.toHaveTextContent(FIRST_DUE.en);
+    });
+
+    it("is written in Spanish with the Spanish catalog", async () => {
+      state.locale = "es";
+      queueMock.mockResolvedValue({ rows: threeRows(), calendarLoaded: true });
+
+      await renderPage();
+
+      expect(screen.getAllByText("Vence primero")).toHaveLength(2);
+      expect(screen.queryByText(FIRST_DUE.en)).toBeNull();
+    });
+  });
+
+  describe("search", () => {
+    it("shows no mark and does not move it when the term hides row 1", async () => {
+      queueMock.mockResolvedValue({ rows: threeRows(), calendarLoaded: true });
+
+      await renderPage({ q: "ruiz" });
+
+      const { table, cards } = layouts();
+      expect(within(table as HTMLElement).getByText("Luis Ruiz")).toBeVisible();
+      expect(marksIn(table)).toHaveLength(0);
+      expect(marksIn(cards)).toHaveLength(0);
+      expect(screen.queryByText(FIRST_DUE.en)).toBeNull();
+    });
+
+    it("shows the mark when the term matches row 1", async () => {
+      queueMock.mockResolvedValue({ rows: threeRows(), calendarLoaded: true });
+
+      await renderPage({ q: "lopez" });
+
+      const { table, cards } = layouts();
+      expect(marksIn(table)).toHaveLength(1);
+      expect(marksIn(cards)).toHaveLength(1);
+      expect(
+        within(table as HTMLElement).getAllByRole("row", { name: /Due first/ }),
+      ).toHaveLength(1);
+    });
+
+    it("keeps the mark on row 1 when a term matches several rows", async () => {
+      queueMock.mockResolvedValue({ rows: threeRows(), calendarLoaded: true });
+
+      await renderPage({ q: "2021-" });
+
+      const tableRows = within(screen.getByRole("table"))
+        .getAllByRole("row")
+        .slice(1);
+      expect(tableRows).toHaveLength(3);
+      expect(tableRows[0]).toHaveTextContent(FIRST_DUE.en);
+      expect(marksIn(layouts().table)).toHaveLength(1);
+    });
+
+    it("shows no mark when nothing matches", async () => {
+      queueMock.mockResolvedValue({ rows: threeRows(), calendarLoaded: true });
+
+      await renderPage({ q: "zzz" });
+
+      expect(screen.queryByText(FIRST_DUE.en)).toBeNull();
+    });
+  });
+
+  describe("where it does not appear", () => {
+    it("is absent from an empty queue", async () => {
+      queueMock.mockResolvedValue({ rows: [], calendarLoaded: true });
+
+      await renderPage();
+
+      expect(screen.queryByText(FIRST_DUE.en)).toBeNull();
+    });
+
+    it("is absent from the En coordinacion and Aprobadas tabs", async () => {
+      coordinationMock.mockResolvedValue({
+        rows: [coordinationRow(), coordinationRow({ id: 22 })],
+      });
+      approvedMock.mockResolvedValue({
+        rows: [approvedRow(), approvedRow({ id: 32 })],
+      });
+
+      const first = await renderPage({ estado: "en_revision_coordinacion" });
+      expect(screen.queryByText(FIRST_DUE.en)).toBeNull();
+      first.unmount();
+
+      await renderPage({ estado: "aprobada" });
+      expect(screen.queryByText(FIRST_DUE.en)).toBeNull();
+    });
+  });
+
+  describe("audit", () => {
+    it("writes one queue-read row with the whole count and nothing else, whatever the search hides", async () => {
+      queueMock.mockResolvedValue({ rows: threeRows(), calendarLoaded: true });
+
+      await renderPage({ q: "ruiz" });
+
+      expect(queueReadMock).toHaveBeenCalledTimes(1);
+      expect(queueReadMock).toHaveBeenCalledWith(7, 4, 3, "pendiente");
+      expect(queueMock).toHaveBeenCalledTimes(1);
+      expect(coordinationMock).not.toHaveBeenCalled();
+      expect(approvedMock).not.toHaveBeenCalled();
+    });
   });
 });

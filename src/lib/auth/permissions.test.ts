@@ -1,3 +1,6 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,11 +9,13 @@ import {
   canCreateUsers,
   canImportCatalog,
   canManageCatalog,
+  canManageDocentes,
   canReviewRequests,
   isCarreraScopedRole,
   rolesAsignablesPor,
   rolesQueCreanUsuarios,
   rolesQueGestionanCatalogo,
+  rolesQueGestionanDocentes,
   rolesVisibles,
   rolesVisiblesPara,
   signalsAccess,
@@ -531,6 +536,68 @@ describe("rolesQueGestionanCatalogo", () => {
   });
 });
 
+describe("canManageEnrollments (EA-ACC-1: only secretaria)", () => {
+  it("lists exactly secretaria as the enrollment-managing role", () => {
+    expect([...perms.rolesQueGestionanInscripciones]).toEqual(["secretaria"]);
+  });
+
+  it("allows secretaria", () => {
+    expect(perms.canManageEnrollments("secretaria")).toBe(true);
+  });
+
+  it.each(["administrador", "coordinacion", "docente", "estudiante"] as const)(
+    "denies %s",
+    (rol) => {
+      expect(perms.canManageEnrollments(rol)).toBe(false);
+    },
+  );
+
+  it("denies a missing role", () => {
+    expect(perms.canManageEnrollments(undefined)).toBe(false);
+  });
+
+  it("leaves the catalog predicate unchanged for administrador and coordinacion", () => {
+    expect(canManageCatalog("administrador")).toBe(true);
+    expect(canManageCatalog("coordinacion")).toBe(true);
+    expect(perms.canManageEnrollments("administrador")).toBe(false);
+    expect(perms.canManageEnrollments("coordinacion")).toBe(false);
+  });
+});
+
+describe("canManageParameters (NP-6: only secretaria)", () => {
+  it("lists exactly secretaria as the parameter-managing role", () => {
+    expect([...perms.rolesQueGestionanParametros]).toEqual(["secretaria"]);
+  });
+
+  it.each(rolesUsuario)("answers %s as the list does", (rol) => {
+    expect(perms.canManageParameters(rol)).toBe(rol === "secretaria");
+  });
+
+  it("denies a missing role", () => {
+    expect(perms.canManageParameters(undefined)).toBe(false);
+  });
+
+  it("is declared once: no other source restates the list or the predicate", () => {
+    const sources = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) return sources(path);
+        return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
+          ? [path]
+          : [];
+      });
+    const declaring = sources(join(process.cwd(), "src")).filter((path) =>
+      /(?:const\s+rolesQueGestionanParametros\b|function\s+canManageParameters\b)/.test(
+        readFileSync(path, "utf8"),
+      ),
+    );
+
+    expect(declaring.map((path) => path.replaceAll("\\", "/"))).toEqual([
+      expect.stringMatching(/src\/lib\/auth\/permissions\.ts$/),
+    ]);
+  });
+});
+
 describe("canViewReports (CR-ACC-1: only coordinacion)", () => {
   it("lists exactly coordinacion as the reporting role", () => {
     expect([...perms.rolesQueVenReportes]).toEqual(["coordinacion"]);
@@ -590,3 +657,77 @@ describe("signalsAccess (validation-signals, RNF-01)", () => {
     }
   });
 });
+
+describe("canManageDocentes (DM-1, CM-ACC-1: only secretaria)", () => {
+  it("allows secretaria", () => {
+    expect(canManageDocentes("secretaria")).toBe(true);
+  });
+
+  it.each([
+    "administrador",
+    "coordinacion",
+    "docente",
+    "estudiante",
+    undefined,
+  ] as const)("denies %s", (rol) => {
+    expect(canManageDocentes(rol)).toBe(false);
+  });
+
+  it("equals canAssignRole(rol, 'docente') for the five roles and for none", () => {
+    for (const rol of [...rolesUsuario, undefined]) {
+      expect(canManageDocentes(rol)).toBe(canAssignRole(rol, "docente"));
+    }
+  });
+
+  it("is not the catalog predicate: it is narrower than canManageCatalog", () => {
+    expect(canManageDocentes("administrador")).toBe(false);
+    expect(canManageCatalog("administrador")).toBe(true);
+    expect(canManageDocentes("coordinacion")).toBe(false);
+    expect(canManageCatalog("coordinacion")).toBe(true);
+  });
+});
+
+describe("rolesQueGestionanDocentes (DM-1: derived, never hand-listed)", () => {
+  it("is exactly secretaria", () => {
+    expect([...rolesQueGestionanDocentes]).toEqual(["secretaria"]);
+  });
+
+  it("equals rolesUsuario filtered by canManageDocentes", () => {
+    expect(rolesQueGestionanDocentes).toEqual(
+      rolesUsuario.filter(canManageDocentes),
+    );
+  });
+
+  // "No other file restates the list": the guard and everything under the
+  // docentes catalog folder reach the roles only through the derived list, so
+  // none of them may carry a literal role name of its own.
+  it("no source file of the docente guard or its pages and actions restates a role", () => {
+    const files = [
+      "src/lib/auth/docente-access.ts",
+      ...sourcesUnder("src/app/(dashboard)/catalog/docentes"),
+    ];
+
+    expect(files.length).toBeGreaterThan(1);
+    for (const file of files) {
+      const text = readFileSync(join(process.cwd(), file), "utf8");
+      for (const rol of rolesUsuario) {
+        expect(text, `${file} restates "${rol}"`).not.toMatch(
+          new RegExp(`["']${rol}["']`),
+        );
+      }
+    }
+  });
+});
+
+/** Non-test `.ts` and `.tsx` sources below a folder, as repo-relative paths. */
+function sourcesUnder(dir: string): string[] {
+  return readdirSync(join(process.cwd(), dir), { withFileTypes: true }).flatMap(
+    (entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return sourcesUnder(path);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)
+        ? [path]
+        : [];
+    },
+  );
+}

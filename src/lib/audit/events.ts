@@ -7,10 +7,17 @@
 import type {
   AsignaturaActiveResult,
   AsignaturaWriteResult,
+  DocenteActiveResult,
+  DocenteWriteResult,
   GrupoActiveResult,
   GrupoWriteResult,
 } from "@/lib/catalog/types";
-import type { DropResult, EnrollResult } from "@/lib/enrollment/types";
+import type { DocumentDataField } from "@/lib/document-data/types";
+import type {
+  DropResult,
+  EnrollResult,
+  StaleResult,
+} from "@/lib/enrollment/types";
 import type { Causa } from "@/lib/intake/causes";
 import type { DecisionKind } from "@/lib/intake/decision-templates";
 import type {
@@ -21,10 +28,19 @@ import type {
 import type { ReturnReason } from "@/lib/intake/return-reasons";
 import type { EstadoSolicitud } from "@/lib/intake/states";
 import type {
+  AppliedChange,
+  CauseSetting,
+  NonWorkingDay,
+  NormativeParameters,
+  ParameterKey,
+  ParameterWriteResult,
+} from "@/lib/parameters/registry";
+import type {
   RemissionReason,
   RemissionState,
   RemissionTrigger,
 } from "@/lib/remission/states";
+import { RETENTION_REASON } from "@/lib/retention/policy";
 import type { RolUsuario } from "@/lib/validations/auth";
 
 import type { ImportSummary } from "../import/types";
@@ -34,13 +50,16 @@ import {
   AUDITABLE_USER_FIELDS,
 } from "./types";
 import type {
+  AccountCreationOrigin,
   AuditableAsignaturaField,
   AuditableGrupoField,
   AuditableUserField,
   AuditEvent,
   AuditOrigin,
+  AuditParameterValue,
   DocumentMode,
   DocumentRejectionReason,
+  InscripcionReadPayload,
   MailFailureCode,
   RemissionFailureCode,
 } from "./types";
@@ -68,7 +87,7 @@ export function importAppliedEvent(summary: ImportSummary): AuditEvent {
 export function accountCreatedEvent(args: {
   usuarioId: number;
   rol: RolUsuario;
-  importacionSha256: string;
+  origin: AccountCreationOrigin;
 }): AuditEvent {
   return {
     accion: "usuario.creado",
@@ -77,8 +96,7 @@ export function accountCreatedEvent(args: {
     datos: {
       campos: AUDITABLE_USER_FIELDS,
       rol: args.rol,
-      origen: "importacion",
-      importacionSha256: args.importacionSha256,
+      ...args.origin,
     },
   };
 }
@@ -87,7 +105,7 @@ export function accountUpdatedEvent(args: {
   usuarioId: number;
   rol: RolUsuario;
   campos: readonly AuditableUserField[];
-  importacionSha256: string;
+  origin: AuditOrigin;
 }): AuditEvent {
   return {
     accion: "usuario.actualizado",
@@ -96,9 +114,24 @@ export function accountUpdatedEvent(args: {
     datos: {
       campos: args.campos,
       rol: args.rol,
-      origen: "importacion",
-      importacionSha256: args.importacionSha256,
+      ...args.origin,
     },
+  };
+}
+
+/** A deactivation or reactivation of an account: the direction is the action
+ *  itself, so the payload names only the field `activo` (DM-AUD-1). */
+export function accountActiveChangedEvent(args: {
+  usuarioId: number;
+  rol: RolUsuario;
+  activo: boolean;
+  origin: AuditOrigin;
+}): AuditEvent {
+  return {
+    accion: args.activo ? "usuario.reactivado" : "usuario.desactivado",
+    entidadTipo: "Usuario",
+    entidadId: args.usuarioId,
+    datos: { campos: ["activo"], rol: args.rol, ...args.origin },
   };
 }
 
@@ -251,6 +284,55 @@ export function solicitudColaConsultadaEvent(args: {
     entidadTipo: "Facultad",
     entidadId: args.facultadId,
     datos: { total: args.total, estado: args.estado },
+  };
+}
+
+/**
+ * The payload of a staff read of the inscriptions, rebuilt key by key so a
+ * search text, an id or a count smuggled into the call never reaches the row.
+ * A filter is present or not: `=== true` keeps a string out of the booleans.
+ */
+function inscripcionReadPayload(args: InscripcionReadPayload) {
+  return {
+    periodo: args.periodo,
+    status: args.status,
+    filters: {
+      q: args.filters.q === true,
+      asignatura: args.filters.asignatura === true,
+      grupo: args.filters.grupo === true,
+    },
+    page: args.page,
+    total: args.total,
+  };
+}
+
+/**
+ * A secretaria's successful load of the inscriptions list: the entity is her
+ * faculty, the payload the closed values only (D10, RNF-06).
+ */
+export function inscripcionListaConsultadaEvent(
+  args: { facultadId: number } & InscripcionReadPayload,
+): AuditEvent {
+  return {
+    accion: "inscripcion.lista.consultada",
+    entidadTipo: "Facultad",
+    entidadId: args.facultadId,
+    datos: inscripcionReadPayload(args),
+  };
+}
+
+/**
+ * A secretaria's successful student search of the assign page: same scope and
+ * payload shape as the list read (D10, RNF-06).
+ */
+export function inscripcionEstudiantesConsultadaEvent(
+  args: { facultadId: number } & InscripcionReadPayload,
+): AuditEvent {
+  return {
+    accion: "inscripcion.estudiantes.consultada",
+    entidadTipo: "Facultad",
+    entidadId: args.facultadId,
+    datos: inscripcionReadPayload(args),
   };
 }
 
@@ -604,6 +686,25 @@ export function documentoFormatoEspecialEvent(args: {
   };
 }
 
+/**
+ * A secretary recorded manual data, the type or a mark of one document
+ * (RF-14, MD-32, MD-33). One event per save that changed something. `campos`
+ * lists the changed field names only: no value is accepted here, so no name,
+ * issuer, date, type code or mark can reach the audit row (RNF-06).
+ */
+export function documentDataRecordedEvent(args: {
+  documentoId: number;
+  solicitudId: number;
+  campos: readonly DocumentDataField[];
+}): AuditEvent {
+  return {
+    accion: "documento.datos_registrados",
+    entidadTipo: "DocumentoRespaldo",
+    entidadId: args.documentoId,
+    datos: { solicitudId: args.solicitudId, campos: args.campos },
+  };
+}
+
 export type TouchedAccount = {
   usuarioId: number;
   rol: RolUsuario;
@@ -622,6 +723,10 @@ export function buildAuditEvents(
   summary: ImportSummary,
   touched: readonly TouchedAccount[],
 ): AuditEvent[] {
+  const importOrigin: AuditOrigin = {
+    origen: "importacion",
+    importacionSha256: summary.fileSha256,
+  };
   return [
     importAppliedEvent(summary),
     ...touched.map((t) =>
@@ -629,13 +734,13 @@ export function buildAuditEvents(
         ? accountCreatedEvent({
             usuarioId: t.usuarioId,
             rol: t.rol,
-            importacionSha256: summary.fileSha256,
+            origin: importOrigin,
           })
         : accountUpdatedEvent({
             usuarioId: t.usuarioId,
             rol: t.rol,
             campos: t.campos,
-            importacionSha256: summary.fileSha256,
+            origin: importOrigin,
           }),
     ),
   ];
@@ -644,6 +749,13 @@ export function buildAuditEvents(
 /** The origin of every write made through the catalog screens. It has no
  *  digest field: a manual write cannot be half-filled (AL-PAY). */
 export const MANUAL_ORIGIN: AuditOrigin = { origen: "manual" };
+
+/** The origin of the `usuario.creado` row of a self-registration at
+ *  `/register` (AEA-5). Typed as `AccountCreationOrigin`, which only
+ *  `accountCreatedEvent` accepts: no other builder can carry it (D3). */
+export const REGISTRATION_ORIGIN: AccountCreationOrigin = {
+  origen: "registro",
+};
 
 /** A created record reports the closed field-name list itself, never a value
  *  (the chosen reading of "field names only" for `*.creada` / `*.creado`). */
@@ -802,6 +914,44 @@ export function grupoWriteEvents(
   }
 }
 
+/** Result -> events for a manual docente write; same contract as
+ *  `asignaturaWriteEvents`. The rol is always `docente`: the data layer only
+ *  reads accounts of that role. */
+export function docenteWriteEvents(
+  r: DocenteWriteResult | DocenteActiveResult,
+): AuditEvent[] {
+  switch (r.kind) {
+    case "updated":
+      return [
+        accountUpdatedEvent({
+          usuarioId: r.id,
+          rol: "docente",
+          campos: r.campos,
+          origin: MANUAL_ORIGIN,
+        }),
+      ];
+    case "changed":
+      return [
+        accountActiveChangedEvent({
+          usuarioId: r.id,
+          rol: "docente",
+          activo: r.activo,
+          origin: MANUAL_ORIGIN,
+        }),
+      ];
+    case "unchanged":
+    case "not_found":
+    case "inactive":
+    case "correo_taken":
+    case "has_active_groups":
+      return [];
+    default: {
+      const unreachable: never = r;
+      return unreachable;
+    }
+  }
+}
+
 type InscripcionEventArgs = { estudianteId: number; grupoId: number } & (
   | { kind: "creada" | "reactivada" }
   | { kind: "desactivada"; motivo: "baja" | "reemplazo" }
@@ -826,7 +976,7 @@ export function inscripcionEvent(args: InscripcionEventArgs): AuditEvent {
  *  Every refusal and no-op gives `[]`, so it can never leave a row (AL-ONE). */
 export function enrollmentWriteEvents(
   estudianteId: number,
-  result: EnrollResult | DropResult,
+  result: EnrollResult | DropResult | StaleResult,
 ): AuditEvent[] {
   if (!result.ok) return [];
   if (!("kind" in result)) {
@@ -854,4 +1004,94 @@ export function enrollmentWriteEvents(
       grupoId: result.grupoId,
     }),
   ];
+}
+
+/** The retention run cancelled a student (RNF-04, RN-27, DR-6). The entity is
+ *  the student. Counts and the closed reason only: each field is copied by
+ *  name, so a name, CIF, email or request id passed in cannot reach the
+ *  payload. */
+export function accountCancelledEvent(args: {
+  usuarioId: number;
+  solicitudes: number;
+  documentos: number;
+}): AuditEvent {
+  return {
+    accion: "usuario.cancelado",
+    entidadTipo: "Usuario",
+    entidadId: args.usuarioId,
+    datos: {
+      motivo: RETENTION_REASON,
+      solicitudes: args.solicitudes,
+      documentos: args.documentos,
+    },
+  };
+}
+
+/** The value of one parameter as the audit payload keeps it (NP-AUD-3): the
+ *  integer of a scalar, each cause by code, flag and position, the type-to-causes
+ *  table, and the calendar as ISO dates only. Each field is copied by name, so
+ *  a description or any other field passed in cannot reach `Datos`. The values
+ *  were validated by the registry schema before they got here. */
+function auditParameterValue(
+  clave: ParameterKey,
+  value: unknown,
+): AuditParameterValue {
+  switch (clave) {
+    case "plazo_remision_dias":
+    case "alerta_dias":
+    case "presentacion_tardia_dias":
+    case "ventana_presentacion_dias":
+    case "umbral_reincidencia":
+    case "tamano_maximo_mib":
+      return value as number;
+    case "causas":
+      return (value as readonly CauseSetting[]).map(
+        ({ codigo, activa, posicion }) => ({ codigo, activa, posicion }),
+      );
+    case "tipo_documento_causa":
+      return Object.fromEntries(
+        Object.entries(value as NormativeParameters["documentTypeCauses"]).map(
+          ([tipo, causas]) => [tipo, [...causas]],
+        ),
+      );
+    case "calendario":
+      return (value as readonly NonWorkingDay[]).map(({ fecha }) => fecha);
+    default: {
+      const unreachable: never = clave;
+      return unreachable;
+    }
+  }
+}
+
+/** A normative parameter was saved with a value other than the one in force.
+ *  The entity is the parameter family and the key is in the payload. */
+export function parameterChangedEvent(change: AppliedChange): AuditEvent {
+  return {
+    accion: "parametro.actualizado",
+    entidadTipo: "Parametro",
+    entidadId: null,
+    datos: {
+      clave: change.clave,
+      antes: auditParameterValue(change.clave, change.antes),
+      despues: auditParameterValue(change.clave, change.despues),
+    },
+  };
+}
+
+/** Result -> events for a parameter write: one per applied change. An unchanged
+ *  or invalid save gives `[]`, so it can never leave a row (NP-AUD-2). */
+export function parameterWriteEvents(
+  result: ParameterWriteResult,
+): AuditEvent[] {
+  switch (result.kind) {
+    case "updated":
+      return result.changes.map(parameterChangedEvent);
+    case "unchanged":
+    case "invalid":
+      return [];
+    default: {
+      const unreachable: never = result;
+      return unreachable;
+    }
+  }
 }

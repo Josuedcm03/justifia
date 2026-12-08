@@ -11,6 +11,15 @@ import {
 } from "react";
 
 import { StatusPill } from "@/components/status-pill";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import type { ActiveToggleState } from "@/lib/catalog/types";
 
@@ -31,6 +40,19 @@ const IDLE: ActiveToggleState = { kind: "idle" };
  *
  * `notice` is an optional sentence shown in the confirmation step (for an
  * Asignatura, how many active groups it has); the caller owns that copy.
+ *
+ * `confirmIn` places the confirmation step: `inline` (default) below the
+ * control, for a wide edit page; `dialog` in a modal alert dialog, for a
+ * control inside a table cell, where an inline panel would stretch the row.
+ *
+ * `showStatus` (default true) draws the "Active" / "Inactive" pill next to the
+ * button. A table whose state column already says it passes false, so the
+ * status is not written twice in the same row.
+ *
+ * `unchangedText` lets an entity say a no-op in its own words, per direction
+ * (a deactivation of a record that already is inactive, a reactivation of one
+ * that already is active). A direction left out keeps the shared text, so a
+ * caller that passes nothing behaves exactly as before.
  */
 export function ActiveToggle({
   action,
@@ -38,12 +60,18 @@ export function ActiveToggle({
   recordLabel,
   activo,
   notice,
+  confirmIn = "inline",
+  unchangedText,
+  showStatus = true,
 }: {
   action: ActiveToggleAction;
   id: number;
   recordLabel: string;
   activo: boolean;
   notice?: string;
+  confirmIn?: "inline" | "dialog";
+  unchangedText?: Partial<Record<Intent, string>>;
+  showStatus?: boolean;
 }) {
   const t = useTranslations("catalog.shared");
   const [state, dispatch, isPending] = useActionState(action, IDLE);
@@ -52,17 +80,19 @@ export function ActiveToggle({
   const titleId = useId();
   const openRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   // Focus goes back to step one only after cancel or an answer, never on mount.
   const restoreFocus = useRef(false);
 
   useEffect(() => {
+    // The dialog moves focus into itself; only the inline panel needs help.
     if (confirming) {
-      confirmRef.current?.focus();
+      if (confirmIn === "inline") confirmRef.current?.focus();
     } else if (restoreFocus.current) {
       restoreFocus.current = false;
       openRef.current?.focus();
     }
-  }, [confirming]);
+  }, [confirming, confirmIn]);
 
   // The answer replaces the confirmation's button, so focus is handed back to
   // step one once the server has answered.
@@ -99,11 +129,13 @@ export function ActiveToggle({
       };
     } else if (state.kind === "unchanged") {
       outcome = {
-        text: t(
-          intent === "reactivate"
-            ? "refusals.unchanged"
-            : "refusals.alreadyInactive",
-        ),
+        text:
+          unchangedText?.[intent] ??
+          t(
+            intent === "reactivate"
+              ? "refusals.unchanged"
+              : "refusals.alreadyInactive",
+          ),
         failed: false,
       };
     } else if (state.kind === "error") {
@@ -120,8 +152,9 @@ export function ActiveToggle({
 
   return (
     <form
+      ref={formRef}
       method="post"
-      className="flex flex-col gap-4"
+      className="flex flex-col"
       aria-busy={isPending}
       onSubmit={(event) => {
         event.preventDefault();
@@ -132,10 +165,12 @@ export function ActiveToggle({
     >
       <input type="hidden" name="id" value={id} />
       <div className="flex flex-wrap items-center gap-3">
-        <StatusPill
-          active={shownActive}
-          label={t(shownActive ? "status.active" : "status.inactive")}
-        />
+        {showStatus ? (
+          <StatusPill
+            active={shownActive}
+            label={t(shownActive ? "status.active" : "status.inactive")}
+          />
+        ) : null}
         {state.kind !== "gone" && !confirming ? (
           <Button
             ref={openRef}
@@ -157,19 +192,64 @@ export function ActiveToggle({
         ) : null}
       </div>
 
-      {confirming ? (
+      {confirmIn === "dialog" ? (
+        <AlertDialog
+          open={confirming}
+          onOpenChange={(open) => {
+            if (!open) {
+              restoreFocus.current = true;
+              setConfirming(false);
+            }
+          }}
+        >
+          <AlertDialogContent initialFocus={confirmRef}>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="break-words">
+                {t("toggle.confirmTitle", { record: recordLabel })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t("toggle.nothingDeleted")}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {notice ? (
+              <p className="bg-muted text-foreground rounded-lg px-3 py-2 text-sm">
+                {notice}
+              </p>
+            ) : null}
+            <AlertDialogFooter>
+              <AlertDialogCancel render={<Button variant="ghost" size="lg" />}>
+                {t("toggle.cancel")}
+              </AlertDialogCancel>
+              <Button
+                ref={confirmRef}
+                type="button"
+                variant="destructive"
+                size="lg"
+                disabled={isPending}
+                onClick={() => {
+                  // The popup is portalled out of the form, so it submits the
+                  // form by reference rather than as a submit button.
+                  if (formRef.current) submit(formRef.current, "deactivate");
+                }}
+              >
+                {t("toggle.confirm")}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : confirming ? (
         <div
           role="group"
           aria-labelledby={titleId}
-          className="border-border bg-card flex flex-col gap-3 rounded-lg border p-4"
+          className="border-border bg-card mt-4 flex flex-col gap-3 rounded-lg border p-4"
         >
-          <p id={titleId} className="font-medium">
+          <p id={titleId} className="font-medium break-words">
             {t("toggle.confirmTitle", { record: recordLabel })}
           </p>
-          <p className="text-muted-foreground text-sm">
+          <p className="text-muted-foreground text-sm break-words">
             {t("toggle.nothingDeleted")}
           </p>
-          {notice ? <p className="text-sm">{notice}</p> : null}
+          {notice ? <p className="text-sm break-words">{notice}</p> : null}
           <div className="flex flex-wrap gap-3">
             <Button
               ref={confirmRef}
@@ -196,7 +276,8 @@ export function ActiveToggle({
       ) : null}
 
       {/* Mounted from the start so a screen reader announces what changes. */}
-      <div role="status" aria-live="polite">
+      {/* No margin while empty, so an idle control is exactly its button. */}
+      <div role="status" aria-live="polite" className="mt-4 empty:mt-0">
         {outcome ? (
           <p
             className={

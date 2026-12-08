@@ -5,6 +5,7 @@ import {
   claimRemission,
   completeBlocked,
   completeFailed,
+  completeNotConfigured,
   completeSent,
   findApprovingSecretaryId,
   findTeacherEmail,
@@ -19,7 +20,11 @@ import type {
   MailSender,
 } from "@/lib/intake/ports";
 import { planRemission } from "@/lib/remission/plan";
-import type { RemissionTrigger } from "@/lib/remission/states";
+import {
+  reasonAfterUnconfiguredRelease,
+  type RemissionReason,
+  type RemissionTrigger,
+} from "@/lib/remission/states";
 import type { RemissionFailureCode } from "@/lib/audit/types";
 
 // Post-commit dispatch of the teacher remissions (teacher-remission, TR-7):
@@ -43,8 +48,18 @@ export type DispatchDeps = {
 };
 
 export type DispatchResult =
-  /** The claim matched no row: sent already, or another attempt holds it. */
-  | { outcome: "skipped" }
+  /**
+   * Nothing was attempted. Without a reason the claim matched no row (sent
+   * already, or another attempt holds it); `not_configured` means the mail
+   * service has no keys yet: the remission stays `pendiente` with no failure,
+   * no audit row and no attempt counted. `motivo` is the reason it keeps (an
+   * earlier send failure stays), so the caller reports what is stored.
+   */
+  | {
+      outcome: "skipped";
+      reason?: "not_configured";
+      motivo?: RemissionReason | null;
+    }
   | { outcome: "sent" }
   | { outcome: "failed"; codigo: RemissionFailureCode }
   | { outcome: "blocked"; motivo: string }
@@ -174,6 +189,18 @@ export async function dispatchRemission(
     attachments,
     idempotencyKey: plan.idempotencyKey,
   });
+
+  // The provider never saw the message: not a failure (escalation 13b.8).
+  if (!result.ok && result.code === "not_configured") {
+    const stored = await completeNotConfigured(claim, { now, actorId });
+    return stored
+      ? {
+          outcome: "skipped",
+          reason: "not_configured",
+          motivo: reasonAfterUnconfiguredRelease(claim),
+        }
+      : { outcome: "lost" };
+  }
 
   if (!result.ok) {
     const stored = await completeFailed(claim, {

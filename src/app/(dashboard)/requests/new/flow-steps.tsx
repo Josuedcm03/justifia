@@ -10,6 +10,8 @@ import {
 import { SubjectsStep } from "@/app/(dashboard)/requests/new/subjects-step";
 import type { EnrollmentGroup } from "@/lib/data/enrollment";
 import type { Draft } from "@/lib/data/solicitudes";
+import type { Causa } from "@/lib/intake/causes";
+import type { IntakeLimits } from "@/lib/parameters/derive";
 
 /**
  * The stepper and the current step of an intake flow: a new draft, or (with a
@@ -22,6 +24,10 @@ export function FlowSteps({
   enrollment,
   fromReview,
   flow,
+  previousDocumentIds,
+  today,
+  limits,
+  causes,
 }: {
   step: StepNumber;
   draft: Draft;
@@ -32,7 +38,16 @@ export function FlowSteps({
   };
   fromReview: boolean;
   flow?: Flow;
+  /** The ids of the version just returned; set by the correction (FE-16). */
+  previousDocumentIds?: readonly number[] | null;
+  /** The Managua calendar day, read on the server (FE-19). */
+  today: string;
+  /** The limits in force, read on the server; messages state them (NP-17). */
+  limits: IntakeLimits;
+  /** The causes the cause step offers, in the stored order (NP-11). */
+  causes: readonly Causa[];
 }) {
+  const range = draftRange(draft);
   const validDocuments = draft.documents.filter((d) => d.estado === "valido");
   const heldGroups = new Set(draft.subjects.map((s) => s.grupoId));
 
@@ -48,13 +63,18 @@ export function FlowSteps({
           }}
           fromReview={fromReview}
           flow={flow}
+          today={today}
+          limits={limits}
+          causes={causes}
         />
       ) : null}
       {step === 2 ? (
         <SubjectsStep
           groups={enrollment.data}
           selected={draft.subjects}
-          hasDates={draftRange(draft) !== null}
+          hasDates={range !== null}
+          range={range}
+          today={today}
           degraded={enrollment.degraded}
           enrolled={enrollment.enrolled}
           fromReview={fromReview}
@@ -67,6 +87,10 @@ export function FlowSteps({
           documents={validDocuments}
           fromReview={fromReview}
           flow={flow}
+          previousDocumentIds={previousDocumentIds}
+          range={range}
+          today={today}
+          limits={limits}
         />
       ) : null}
       {step === 4 ? (
@@ -76,6 +100,9 @@ export function FlowSteps({
           documents={validDocuments}
           degraded={enrollment.degraded}
           flow={flow}
+          previousDocumentIds={previousDocumentIds}
+          today={today}
+          limits={limits}
         />
       ) : null}
     </>

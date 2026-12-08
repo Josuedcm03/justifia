@@ -28,7 +28,7 @@ Role vocabulary: staff roles are `administrador`, `coordinacion`, `secretaria`.
 `estudiante` and `docente` are the other roles. Entry visibility uses the same
 predicates as the sidebar: `canFileRequests` (My requests, New request),
 `canReviewRequests` (Review requests), `canManageCatalog` (Asignaturas,
-Docentes), `canImportCatalog` (import), `canCreateUsers` (Users).
+Docentes), `canImportCatalog` (import), `canCreateUsers` (Users), `canManageParameters` (Parámetros normativos).
 
 ## Requirements
 
@@ -93,14 +93,27 @@ satisfying their own scenarios.
 
 ### Requirement: BS-NAV-1 Sidebar entries are unchanged
 
-The sidebar body MUST show the same entries, in the same order, with the same
+Traceability: RNF-01 (b), RNF-14, CU-13. The sidebar body MUST show the same
+entries, in the same order, with the same
 group and the same visibility predicates as before the backoffice refresh, and
-the same active marker (the 4px bar paired with `aria-current`), with one
-addition: the Enrollment entry for `estudiante` (BS-NAV-3). The `/settings`
-entry MUST stay exactly as it is (D7), including its target. The
-"Administration" group MUST still render only when at least one child is
-visible.
-(Previously: no entry was added; the student saw My requests and New request only.)
+the same active marker (the 4px bar paired with `aria-current`), with five
+additions: the Enrollment entry for `estudiante` (BS-NAV-3); the Escalated
+requests entry for `coordinacion`, a top-level entry placed after Review
+requests, visible through the `canCoordinate` predicate and not prefetched
+because its pages are audited on render (added by the `escalation` change); the
+Reports entry for `coordinacion` (RF-17, RNF-01 b), a top-level entry placed
+after Escalated requests and before the Administration group, visible through
+the `canViewReports` predicate and not prefetched, because its page is audited
+on render; the Inscripciones entry for `secretaria` (BS-NAV-4), inside the
+Administration group, after Docentes and before Import, visible through the
+`canManageEnrollments` predicate; and the Normative parameters entry for
+`secretaria` (RNF-14, CU-13), inside the Administration group, after Users (the
+last child), visible through the `canManageParameters` predicate, with the label
+"Parámetros normativos" (`es`) and "Normative parameters" (`en`), linking to
+`/parameters`. The `/settings` entry MUST stay exactly as it
+is (D7), including its target. The "Administration" group MUST still render only
+when at least one child is visible.
+(Previously: four additions, without the Normative parameters entry.)
 
 #### Scenario: Entries per role (table-driven)
 
@@ -109,13 +122,31 @@ visible.
 | `estudiante` | Dashboard, My requests, New request, Enrollment, Settings |
 | `docente` | Dashboard, Settings |
 | `administrador` | Dashboard, Administration (Asignaturas, Docentes, Users), Settings |
-| `coordinacion` | Dashboard, Administration (Asignaturas, Docentes, Users), Settings |
-| `secretaria` | Dashboard, Review requests, Administration (Asignaturas, Docentes, Import, Users), Settings |
+| `coordinacion` | Dashboard, Escalated requests, Reports, Administration (Asignaturas, Docentes, Users), Settings |
+| `secretaria` | Dashboard, Review requests, Administration (Asignaturas, Docentes, Inscripciones, Import, Users, Normative parameters), Settings |
 
 - GIVEN a signed-in user with the role from the row
 - WHEN the sidebar renders
 - THEN exactly the entries in the row are shown, in that order
 - AND no Grupos destination is offered (CM-NAV-1)
+
+#### Scenario: Normative parameters entry only for the secretaria
+
+- GIVEN signed-in users of each of the five roles
+- WHEN the sidebar renders for each
+- THEN only the `secretaria` sees the Normative parameters entry, and its link target is `/parameters`
+
+#### Scenario: Entry label per locale
+
+- GIVEN a `secretaria` in `es` and then in `en`
+- WHEN the sidebar renders
+- THEN the entry reads "Parámetros normativos" and then "Normative parameters"
+
+#### Scenario: Active marker on the parameters page
+
+- GIVEN a `secretaria` on `/parameters`
+- WHEN the sidebar renders
+- THEN only the Normative parameters entry is active and carries `aria-current`
 
 #### Scenario: Settings entry unchanged
 
@@ -136,6 +167,18 @@ visible.
 - WHEN the sidebar renders
 - THEN the Administration group is not rendered
 
+#### Scenario: Reports entry not prefetched
+
+- GIVEN a signed-in `coordinacion` user
+- WHEN the sidebar and the home render
+- THEN the Reports link and its home shortcut are rendered with prefetch disabled
+
+#### Scenario: Reports routes and active marker
+
+- GIVEN a `coordinacion` user on `/reports`, and separately on `/reports/requests`
+- WHEN the sidebar and the top bar render
+- THEN Reports is the active entry in both cases
+- AND the trail shows Reports as text with `aria-current` on `/reports`, and as a link to it without `aria-current` on `/reports/requests`
 ### Requirement: BS-NAV-2 Sidebar brand block and identity footer
 
 The sidebar header MUST keep its existing content (logo and application name)
@@ -320,7 +363,8 @@ by an empty-results message.
 The dashboard home MUST show a shortcut card for every menu destination the
 viewer's role can see, derived from the same navigation configuration and
 predicates as the sidebar, in the sidebar's order (My requests, New request,
-Enrollment, Review requests, Asignaturas, Docentes, Import, Users);
+Enrollment, Review requests, Escalated requests, Reports, Asignaturas,
+Docentes, Inscripciones, Import, Users);
 the Dashboard entry and the Settings entry are not offered as shortcuts (the
 settings route does not exist; D7 freezes the sidebar entry, not a second dead
 link). User-count cards (total and active users) MUST show only to roles that
@@ -328,7 +372,7 @@ may open `/users`, and MUST use the existing stats read without a new data
 query (D9); that read MUST NOT be performed for a role that does not show the
 cards. No shortcut MUST lead to a destination the role cannot open. A role with no shortcut and no counts MUST see the page header and
 a short localized message instead of an empty area.
-(Previously: the student shortcuts were My requests and New request.)
+(Previously: the order and the secretaria row had no Inscripciones card.)
 
 #### Scenario: Home per role (table-driven)
 
@@ -337,8 +381,8 @@ a short localized message instead of an empty area.
 | `estudiante` | My requests, New request, Enrollment | no |
 | `docente` | none (message shown) | no |
 | `administrador` | Asignaturas, Docentes, Users | yes |
-| `coordinacion` | Asignaturas, Docentes, Users | yes |
-| `secretaria` | Review requests, Asignaturas, Docentes, Import, Users | yes |
+| `coordinacion` | Escalated requests, Reports, Asignaturas, Docentes, Users | yes |
+| `secretaria` | Review requests, Asignaturas, Docentes, Inscripciones, Import, Users | yes |
 
 - GIVEN a signed-in user with the role from the row
 - WHEN the dashboard home renders
@@ -370,6 +414,12 @@ a short localized message instead of an empty area.
 - GIVEN a change of a sidebar visibility predicate
 - WHEN the sidebar and the home render for the affected role
 - THEN both show or both hide the destination
+
+#### Scenario: Reports shortcut only for coordination
+
+- GIVEN any role other than `coordinacion`
+- WHEN the home renders
+- THEN no Reports card and no link to `/reports` is shown
 
 ### Requirement: BS-RSP-1 Narrow-width behaviour of the shell and the home
 
@@ -444,14 +494,16 @@ labelled where more than one of a kind exists.
 
 Every user-visible string of the shell and the home (trail labels, identity
 role labels, skeleton label, error text, shared states, shortcut cards, home
-message) MUST come from the i18n catalogs and exist in both `es` and `en`, with
-identical key sets (`openspec/config.yaml`).
+message, and the Reports entry label and shortcut text) MUST come from the i18n
+catalogs and exist in both `es` and `en`, with identical key sets
+(`openspec/config.yaml`).
 
 #### Scenario: Key parity
 
 - GIVEN the `es` and `en` catalogs
 - WHEN their key sets are compared
 - THEN they are identical and every new value is non-empty
+- AND the Reports navigation and shortcut keys exist in both
 
 ### Requirement: BS-DS-1 Design-system constraints
 
@@ -509,6 +561,40 @@ that one entry (BS-CTX-1, BS-HOME-1), with a label in both `es` and `en`. No rol
 - GIVEN a signed-in user with the role from the row
 - WHEN the sidebar and the home render
 - THEN no Enrollment entry and no Enrollment shortcut is shown
+
+### Requirement: BS-NAV-4 Inscripciones destination for the secretaría (RF-12 a, RNF-01 b)
+
+The navigation configuration MUST contain one Inscripciones entry targeting
+`/catalog/inscripciones`, in the Administration group, visible only through
+`canManageEnrollments`. Its sidebar entry, its dashboard shortcut and its
+top-bar trail MUST come from that one entry (BS-CTX-1, BS-HOME-1), with a label
+in both `es` and `en` that differs from the student's Enrollment label. No role
+other than `secretaria` MUST see it.
+
+#### Scenario: Entry, active marker and trail
+
+- GIVEN a signed-in `secretaria` on `/catalog/inscripciones`
+- WHEN the sidebar and the top bar render in `es` and in `en`
+- THEN the Inscripciones entry is active with `aria-current`, the trail shows Administration / Inscripciones as text with `aria-current`, and the page has exactly one `h1`
+
+#### Scenario: Hidden from other roles (table-driven)
+
+| Role |
+|---|
+| `estudiante` |
+| `docente` |
+| `coordinacion` |
+| `administrador` |
+
+- GIVEN a signed-in user with the role from the row
+- WHEN the sidebar and the home render
+- THEN no Inscripciones entry and no Inscripciones shortcut is shown
+
+#### Scenario: Asignaturas stays the entry of its own paths
+
+- GIVEN a `secretaria` on `/catalog/asignaturas`
+- WHEN the sidebar renders
+- THEN Asignaturas is active and Inscripciones is not
 
 ## Assumptions and open points
 

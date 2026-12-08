@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider, createTranslator } from "next-intl";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -346,7 +349,7 @@ describe("DocentesPage rows (CM-LST-1: Filter, state in words; CM-UX-1)", () => 
     getSessionMock.mockResolvedValue(sessionFor("administrador"));
   });
 
-  it("renders Name, Username, Email and Status, and no actions column", async () => {
+  it("renders Name, Email and Status, no login column and no actions column (FE-24)", async () => {
     listMock.mockResolvedValue(result({ total: 1, data: [row()] }));
 
     await renderPage();
@@ -356,20 +359,18 @@ describe("DocentesPage rows (CM-LST-1: Filter, state in words; CM-UX-1)", () => 
     );
     expect(heads.map((h) => h.textContent)).toEqual([
       expect.stringContaining(en.columns.name),
-      expect.stringContaining(en.columns.login),
       expect.stringContaining(en.columns.email),
       expect.stringContaining(en.columns.status),
     ]);
-    // All four sort (CM-LST-1) and none is an action column.
+    // All three sort (CM-LST-1) and none is an action column.
     expect(heads.map((h) => h.querySelector("button") !== null)).toEqual([
-      true,
       true,
       true,
       true,
     ]);
   });
 
-  it("shows name, username, email and the state word, mixed under status=all", async () => {
+  it("shows name, email and the state word, mixed under status=all, and no login", async () => {
     listMock.mockResolvedValue(
       result({
         total: 3,
@@ -390,11 +391,14 @@ describe("DocentesPage rows (CM-LST-1: Filter, state in words; CM-UX-1)", () => 
     await renderPage({ status: "all" });
 
     const rows = within(screen.getByRole("table")).getAllByRole("row");
-    for (const text of ["Ana Pérez", "aperez", "ana@uni.edu"]) {
+    for (const text of ["Ana Pérez", "ana@uni.edu"]) {
       expect(within(rows[1]).getByText(text)).toBeInTheDocument();
     }
+    // The login is read but never delivered to the browser (FE-24).
+    expect(screen.queryByText("aperez")).not.toBeInTheDocument();
+    expect(screen.queryByText("lgomez")).not.toBeInTheDocument();
     expect(within(rows[1]).getByText(shared.status.active)).toBeInTheDocument();
-    for (const text of ["Luis Gómez", "lgomez", "luis@uni.edu"]) {
+    for (const text of ["Luis Gómez", "luis@uni.edu"]) {
       expect(within(rows[2]).getByText(text)).toBeInTheDocument();
     }
     expect(
@@ -538,7 +542,159 @@ describe("DocentesPage is read-only (CM-LST-1: read-only; CM-ACC-1)", () => {
       }
       expect(text).not.toMatch(/password/i);
     }
-    expect(serializedProps(ui)).toContain("aperez");
+    expect(serializedProps(ui)).toContain("ana@uni.edu");
+    // The login is read by the data layer and never delivered (FE-24).
+    expect(serializedProps(ui)).not.toContain("aperez");
+  });
+});
+
+describe("DocentesPage actions column (CM-ACC-1, CM-LST-1: only the secretaria edits; DM-15, DM-17)", () => {
+  const heads = () =>
+    within(screen.getByRole("table"))
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent);
+
+  beforeEach(() => {
+    listMock.mockResolvedValue(
+      result({
+        total: 2,
+        data: [
+          row(),
+          row({ id: 6, nombreCompleto: "Luis Gómez", activo: false }),
+        ],
+      }),
+    );
+  });
+
+  it("gives the secretaria four columns and an Edit link in every row, active or inactive", async () => {
+    getSessionMock.mockResolvedValue(sessionFor("secretaria"));
+
+    await renderPage({ status: "all" });
+
+    expect(heads()).toEqual([
+      expect.stringContaining(en.columns.name),
+      expect.stringContaining(en.columns.email),
+      expect.stringContaining(en.columns.status),
+      en.columns.actions,
+    ]);
+    const links = within(screen.getByRole("table")).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      `${BASE}/5/edit`,
+      `${BASE}/6/edit`,
+    ]);
+    expect(links[0]).toHaveAccessibleName(`${en.edit} Ana Pérez`);
+    expect(links[1]).toHaveAccessibleName(`${en.edit} Luis Gómez`);
+  });
+
+  it.each(["administrador", "coordinacion"] as const)(
+    "gives %s exactly the three data columns and no edit entry",
+    async (rol) => {
+      getSessionMock.mockResolvedValue(sessionFor(rol));
+      getCatalogActorMock.mockResolvedValue({
+        carreraId: rol === "coordinacion" ? 3 : null,
+      });
+
+      await renderPage({ status: "all" });
+
+      expect(heads()).toEqual([
+        expect.stringContaining(en.columns.name),
+        expect.stringContaining(en.columns.email),
+        expect.stringContaining(en.columns.status),
+      ]);
+      expect(screen.queryByText(en.columns.actions)).toBeNull();
+      expect(within(screen.getByRole("table")).queryAllByRole("link")).toEqual(
+        [],
+      );
+      expect(
+        screen
+          .getAllByRole("link")
+          .map((a) => a.getAttribute("href") ?? "")
+          .filter((href) => /edit/i.test(href)),
+      ).toEqual([]);
+    },
+  );
+
+  it("keeps the guard first and passes canEdit from the derived predicate, never a role list", () => {
+    const source = readFileSync(
+      join(process.cwd(), "src/app/(dashboard)/catalog/docentes/page.tsx"),
+      "utf8",
+    );
+
+    expect(source).toContain("await requireCatalogAccess()");
+    expect(source).toContain("canEdit={canManageDocentes(session.rol)}");
+    expect(source).not.toContain("requireDocenteAccess");
+  });
+
+  it("keeps the link to /users and offers no create control for the secretaria", async () => {
+    getSessionMock.mockResolvedValue(sessionFor("secretaria"));
+
+    await renderPage();
+
+    const usersLink = screen.getByRole("link", { name: en.usersLink });
+    expect(usersLink).toHaveAttribute("href", "/users");
+    // A navigation action: the outline variant keeps a visible border, at the
+    // same size as the create buttons of the other lists.
+    expect(usersLink).toHaveClass("h-11", "border-primary");
+    const hrefs = screen
+      .getAllByRole("link")
+      .map((a) => a.getAttribute("href") ?? "");
+    expect(hrefs.filter((href) => /\/new|create/i.test(href))).toEqual([]);
+    for (const href of hrefs) {
+      expect(
+        href === "/users" ||
+          href.startsWith(BASE) ||
+          /^\/catalog\/docentes\/\d+\/edit$/.test(href),
+        href,
+      ).toBe(true);
+    }
+  });
+
+  it("delivers no login, phone, hash or Cif to the browser, even with the column on", async () => {
+    getSessionMock.mockResolvedValue(sessionFor("secretaria"));
+    listMock.mockResolvedValue(
+      result({
+        total: 1,
+        data: [
+          row({
+            hashClave: "$2b$12$LEAKEDHASH",
+            cif: "CIF-0001",
+            telefono: "555-0100",
+            rol: "docente",
+          }),
+        ],
+      }),
+    );
+
+    const ui = await buildPage();
+    const { container } = renderUi(ui);
+
+    for (const text of [container.innerHTML, serializedProps(ui)]) {
+      expect(text.length).toBeGreaterThan(0);
+      for (const leak of [
+        "HashClave",
+        "hashClave",
+        "LEAKEDHASH",
+        "CIF-0001",
+        "555-0100",
+        "aperez",
+      ]) {
+        expect(text).not.toContain(leak);
+      }
+    }
+    expect(serializedProps(ui)).toContain("ana@uni.edu");
+  });
+
+  it("renders the column header and the link in Spanish", async () => {
+    state.locale = "es";
+    getSessionMock.mockResolvedValue(sessionFor("secretaria"));
+
+    await renderPage({ status: "all" });
+
+    const es = esMessages.catalog.docentes;
+    expect(screen.getByText(es.columns.actions)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: `${es.edit} Ana Pérez` }),
+    ).toHaveAttribute("href", `${BASE}/5/edit`);
   });
 });
 

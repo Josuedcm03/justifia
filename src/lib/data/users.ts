@@ -21,6 +21,12 @@ import {
   type NuevoUsuario,
   type Usuario,
 } from "@/db/schema";
+import {
+  accountCreatedEvent,
+  MANUAL_ORIGIN,
+  REGISTRATION_ORIGIN,
+} from "@/lib/audit/events";
+import { classifyIdentifier } from "@/lib/auth/login-identity";
 import { rolesVisiblesPara } from "@/lib/auth/permissions";
 import {
   CATALOG_OPTIONS_MAX,
@@ -41,6 +47,7 @@ import {
   type SortExpr,
 } from "@/lib/data/sort-sql";
 import { containsPattern } from "@/lib/data/sql-like";
+import { insertAuditEvents } from "@/lib/data/audit";
 import type { CatalogExecutor } from "@/lib/data/catalog";
 import { getRolIdByCodigo } from "@/lib/data/roles";
 import { WRITE_CHUNK_ROWS } from "@/lib/import/limits";
@@ -51,13 +58,18 @@ import type { RolUsuario } from "@/lib/validations/auth";
 /**
  * Read DTO: the field is still named `rol` and still carries the CODE, via
  * `innerJoin` (design.md decision 3). Every existing consumer of `.rol`
- * (login, users list, profile) keeps working unchanged.
+ * (login, users list, profile) keeps working unchanged. `canceladoEn` is not
+ * part of it: the retention marker (data-retention) is read only by the
+ * retention run, and a cancelled account cannot match any identity lookup.
  */
-export type UsuarioConRol = Omit<Usuario, "rolId"> & { rol: RolUsuario };
+export type UsuarioConRol = Omit<Usuario, "rolId" | "canceladoEn"> & {
+  rol: RolUsuario;
+};
 
 /**
- * Write DTO: callers pass the CODE; `createUsuario` resolves it to the
- * catalog id internally (design.md decision 4).
+ * Write DTO: callers pass the CODE; `registerStudentUsuario` and
+ * `createStaffUsuario` resolve it to the catalog id internally (design.md
+ * decision 4).
  */
 export type NuevoUsuarioConRol = Omit<NuevoUsuario, "rolId"> & {
   rol: RolUsuario;
@@ -317,6 +329,47 @@ export async function getUsuarioByCif(
 }
 
 /**
+ * Sign-in identity resolution (FE-21, FE-22, FE-25). One typed identifier is
+ * classified by its content (`classifyIdentifier`):
+ *
+ * - an email is matched against `lower(Correo)` for any role. The read takes at
+ *   most two rows, and two matches (legacy emails that differ only by case)
+ *   give `null`, so the sign-in fails closed instead of picking one;
+ * - a CIF is matched exactly against `Cif`, and only for role `estudiante`
+ *   (staff have no stored CIF). A staff row is never resolved this way.
+ *
+ * The stored `Login` is never a key here: no fallback ships (owner decision
+ * 2026-11-20, task 9.1), so an account with neither an email nor a CIF cannot
+ * sign in. It returns the shape of `getUsuarioByLogin`, so the session claims
+ * stay as they were. Fail-loud: a database error rejects the sign-in.
+ */
+export async function findLoginAccount(
+  identifier: string,
+): Promise<UsuarioConRol | null> {
+  const classified = classifyIdentifier(identifier);
+  if (!classified) return null;
+
+  if (classified.kind === "email") {
+    const rows = await db
+      .select(usuarioConRolColumns)
+      .from(usuario)
+      .innerJoin(rol, eq(usuario.rolId, rol.id))
+      .where(sql`lower(${usuario.correo}) = ${classified.value}`)
+      .limit(2);
+    return rows.length === 1 ? rows[0] : null;
+  }
+
+  if (classified.value === "") return null;
+  const [row] = await db
+    .select(usuarioConRolColumns)
+    .from(usuario)
+    .innerJoin(rol, eq(usuario.rolId, rol.id))
+    .where(and(eq(usuario.cif, classified.value), eq(rol.codigo, "estudiante")))
+    .limit(1);
+  return row && row.rol === "estudiante" ? row : null;
+}
+
+/**
  * The caller's stored Carrera, by primary key, for the catalog guard. It
  * projects ONLY `carreraId` (never the hash, CIF or email) and is fail-loud:
  * no `try/catch`, no fallback. It is security-critical, so a database error
@@ -494,12 +547,21 @@ export async function updateClaveAndClearFlag(
     .where(eq(usuario.id, id));
 }
 
-export async function createUsuario(
+/**
+ * What `db` and a transaction handle share for the one account insert, so
+ * `registerStudentUsuario` and `createStaffUsuario` write the row the same
+ * way.
+ */
+type InsertExecutor = Pick<typeof db, "insert">;
+
+/** Inserts one account and returns it in the `UsuarioConRol` shape. */
+async function insertUsuario(
+  executor: InsertExecutor,
   data: NuevoUsuarioConRol,
+  rolId: number,
 ): Promise<UsuarioConRol> {
   const { rol: codigo, ...resto } = data;
-  const rolId = await getRolIdByCodigo(codigo);
-  const [row] = await db
+  const [row] = await executor
     .insert(usuario)
     .values({ ...resto, rolId })
     .returning();
@@ -518,6 +580,69 @@ export async function createUsuario(
     creadoEn: row.creadoEn,
     rol: codigo,
   };
+}
+
+/**
+ * The account creation of the staff form (SAC-AUD-1, D5): the account and its
+ * one `usuario.creado` row (field names only, origin manual) share one short
+ * transaction, the audit insert being the last statement, so a failure on
+ * either side leaves no account. The role id is resolved BEFORE the
+ * transaction: `RolDesconocidoError` surfaces as it does for
+ * `registerStudentUsuario` and no second pool connection is taken while one is
+ * held. The catalog lock is
+ * not taken (A9): a new account is active and has no grupo, and the unique
+ * email closes concurrent creations. `actorId` is the session user, never a
+ * value of the request.
+ */
+export async function createStaffUsuario(
+  actorId: number,
+  data: NuevoUsuarioConRol,
+): Promise<UsuarioConRol> {
+  const rolId = await getRolIdByCodigo(data.rol);
+  return db.transaction(async (tx) => {
+    const created = await insertUsuario(tx, data, rolId);
+    await insertAuditEvents(tx, actorId, [
+      accountCreatedEvent({
+        usuarioId: created.id,
+        rol: created.rol,
+        origin: MANUAL_ORIGIN,
+      }),
+    ]);
+    return created;
+  });
+}
+
+/**
+ * The self-registration of a student (AEA-5, D1): the account and its one
+ * `usuario.creado` row (field names only, origin `registro`) share one short
+ * transaction, the audit insert being the last statement, so a failure on
+ * either side leaves no account. The visitor has no session yet, so the actor
+ * is the account just inserted: its id comes from the returned row, never from
+ * the request, and the function takes no actor. The role is fixed to
+ * `estudiante` here (a `rol` in the input is overwritten), so `registro` cannot
+ * describe a staff account. As in `createStaffUsuario`, the role id is resolved
+ * BEFORE the transaction: `RolDesconocidoError` surfaces without a transaction
+ * and no second pool connection is taken while one is held.
+ */
+export async function registerStudentUsuario(
+  data: Omit<NuevoUsuarioConRol, "rol">,
+): Promise<UsuarioConRol> {
+  const rolId = await getRolIdByCodigo("estudiante");
+  return db.transaction(async (tx) => {
+    const created = await insertUsuario(
+      tx,
+      { ...data, rol: "estudiante" },
+      rolId,
+    );
+    await insertAuditEvents(tx, created.id, [
+      accountCreatedEvent({
+        usuarioId: created.id,
+        rol: "estudiante",
+        origin: REGISTRATION_ORIGIN,
+      }),
+    ]);
+    return created;
+  });
 }
 
 /**

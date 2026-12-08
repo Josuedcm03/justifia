@@ -3,14 +3,20 @@ import { describe, expect, it } from "vitest";
 import type {
   AsignaturaActiveResult,
   AsignaturaWriteResult,
+  DocenteActiveResult,
+  DocenteWriteResult,
   GrupoActiveResult,
   GrupoWriteResult,
 } from "../catalog/types";
 import { encodeDias } from "../catalog/dias";
 import type { EntityCounts, ImportSummary } from "../import/types";
+import { DOCUMENT_DATA_FIELDS } from "../document-data/types";
+import type { DocumentDataField } from "../document-data/types";
 import type { DropResult, EnrollResult } from "../enrollment/types";
 import { changedFields } from "./diff";
 import {
+  accountActiveChangedEvent,
+  accountCancelledEvent,
   accountCreatedEvent,
   accountUpdatedEvent,
   asignaturaActiveChangedEvent,
@@ -18,7 +24,9 @@ import {
   asignaturaUpdatedEvent,
   asignaturaWriteEvents,
   buildAuditEvents,
+  docenteWriteEvents,
   documentAttachedEvent,
+  documentDataRecordedEvent,
   documentDownloadedEvent,
   documentRejectedEvent,
   documentRemovedEvent,
@@ -35,8 +43,13 @@ import {
   grupoUpdatedEvent,
   grupoWriteEvents,
   importAppliedEvent,
+  inscripcionEstudiantesConsultadaEvent,
   inscripcionEvent,
+  inscripcionListaConsultadaEvent,
   MANUAL_ORIGIN,
+  parameterChangedEvent,
+  parameterWriteEvents,
+  REGISTRATION_ORIGIN,
   remisionBloqueadaEvent,
   remisionCreadaEvent,
   remisionEnviadaEvent,
@@ -142,16 +155,119 @@ describe("accountCreatedEvent", () => {
     const event = accountCreatedEvent({
       usuarioId: 42,
       rol: "docente",
-      importacionSha256: "b".repeat(64),
+      origin: { origen: "importacion", importacionSha256: "b".repeat(64) },
     });
     expect(event.accion).toBe("usuario.creado");
     expect(event.entidadTipo).toBe("Usuario");
     expect(event.entidadId).toBe(42);
-    if (event.entidadTipo !== "Usuario") throw new Error("expected Usuario");
-    expect(event.datos.rol).toBe("docente");
-    expect(event.datos.origen).toBe("importacion");
-    expect(event.datos.importacionSha256).toBe("b".repeat(64));
-    expect(event.datos.campos).toEqual(AUDITABLE_USER_FIELDS);
+    expect(event.datos).toEqual({
+      campos: [...AUDITABLE_USER_FIELDS],
+      rol: "docente",
+      origen: "importacion",
+      importacionSha256: "b".repeat(64),
+    });
+  });
+
+  it("a manual creation carries the role and the manual origin, and no digest (DM-AUD-3)", () => {
+    const event = accountCreatedEvent({
+      usuarioId: 43,
+      rol: "coordinacion",
+      origin: MANUAL_ORIGIN,
+    });
+    expect(event.accion).toBe("usuario.creado");
+    expect(event.entidadTipo).toBe("Usuario");
+    expect(event.entidadId).toBe(43);
+    expect(event.datos).toEqual({
+      campos: [...AUDITABLE_USER_FIELDS],
+      rol: "coordinacion",
+      origen: "manual",
+    });
+    expect("importacionSha256" in event.datos).toBe(false);
+  });
+
+  it("a self-registration carries the student role and the registro origin, field names only (AEA-7)", () => {
+    const event = accountCreatedEvent({
+      usuarioId: 44,
+      rol: "estudiante",
+      origin: REGISTRATION_ORIGIN,
+    });
+    expect(event.accion).toBe("usuario.creado");
+    expect(event.entidadTipo).toBe("Usuario");
+    expect(event.entidadId).toBe(44);
+    expect(event.datos).toEqual({
+      campos: [...AUDITABLE_USER_FIELDS],
+      rol: "estudiante",
+      origen: "registro",
+    });
+    expect(Object.keys(event.datos).toSorted()).toEqual([
+      "campos",
+      "origen",
+      "rol",
+    ]);
+    expect("importacionSha256" in event.datos).toBe(false);
+  });
+
+  it("REGISTRATION_ORIGIN is the bare registro discriminator", () => {
+    expect(REGISTRATION_ORIGIN).toEqual({ origen: "registro" });
+  });
+
+  it("the manual and import payloads are unchanged key for key", () => {
+    const manual = accountCreatedEvent({
+      usuarioId: 45,
+      rol: "docente",
+      origin: MANUAL_ORIGIN,
+    });
+    const imported = accountCreatedEvent({
+      usuarioId: 46,
+      rol: "docente",
+      origin: { origen: "importacion", importacionSha256: "f".repeat(64) },
+    });
+    expect(Object.keys(manual.datos).toSorted()).toEqual([
+      "campos",
+      "origen",
+      "rol",
+    ]);
+    expect(manual.datos).toMatchObject({ origen: "manual" });
+    expect(Object.keys(imported.datos).toSorted()).toEqual([
+      "campos",
+      "importacionSha256",
+      "origen",
+      "rol",
+    ]);
+    expect(imported.datos).toMatchObject({ origen: "importacion" });
+  });
+});
+
+describe("`registro` is closed to every other action (audit-log)", () => {
+  it("accountUpdatedEvent cannot be asked to carry registro", () => {
+    const event = accountUpdatedEvent({
+      usuarioId: 1,
+      rol: "docente",
+      campos: ["correo"],
+      // @ts-expect-error - registro is admitted by usuario.creado only.
+      origin: { origen: "registro" },
+    });
+    expect(event.accion).toBe("usuario.actualizado");
+  });
+
+  it("accountActiveChangedEvent cannot be asked to carry registro", () => {
+    const event = accountActiveChangedEvent({
+      usuarioId: 1,
+      rol: "docente",
+      activo: false,
+      // @ts-expect-error - registro is admitted by usuario.creado only.
+      origin: { origen: "registro" },
+    });
+    expect(event.accion).toBe("usuario.desactivado");
+  });
+
+  it("a catalog builder cannot be asked to carry registro", () => {
+    const event = asignaturaCreatedEvent({
+      asignaturaId: 1,
+      // @ts-expect-error - registro is admitted by usuario.creado only.
+      origin: { origen: "registro" },
+    });
+    expect(event.accion).toBe("asignatura.creada");
   });
 });
 
@@ -161,15 +277,98 @@ describe("accountUpdatedEvent", () => {
       usuarioId: 7,
       rol: "docente",
       campos: ["nombreCompleto", "telefono"],
-      importacionSha256: "c".repeat(64),
+      origin: { origen: "importacion", importacionSha256: "c".repeat(64) },
     });
     expect(event.accion).toBe("usuario.actualizado");
-    if (event.entidadTipo !== "Usuario") throw new Error("expected Usuario");
+    if (event.accion !== "usuario.actualizado")
+      throw new Error("expected usuario.actualizado");
     expect(event.datos.campos).toEqual(["nombreCompleto", "telefono"]);
     for (const field of event.datos.campos) {
       expect(AUDITABLE_USER_FIELDS).toContain(field);
     }
   });
+
+  it("the import payload keeps its four keys, equal key by key", () => {
+    const event = accountUpdatedEvent({
+      usuarioId: 7,
+      rol: "docente",
+      campos: ["nombreCompleto"],
+      origin: { origen: "importacion", importacionSha256: "c".repeat(64) },
+    });
+    expect(event.datos).toEqual({
+      campos: ["nombreCompleto"],
+      rol: "docente",
+      origen: "importacion",
+      importacionSha256: "c".repeat(64),
+    });
+    expect(Object.keys(event.datos).toSorted()).toEqual([
+      "campos",
+      "importacionSha256",
+      "origen",
+      "rol",
+    ]);
+  });
+
+  it("a manual edit names the fields and the role, with the manual origin and no digest (DM-AUD-3)", () => {
+    const event = accountUpdatedEvent({
+      usuarioId: 8,
+      rol: "docente",
+      campos: ["correo", "telefono"],
+      origin: MANUAL_ORIGIN,
+    });
+    expect(event.datos).toEqual({
+      campos: ["correo", "telefono"],
+      rol: "docente",
+      origen: "manual",
+    });
+    expect("importacionSha256" in event.datos).toBe(false);
+  });
+
+  it("a cleared phone is reported as the field telefono, with no value (DM-AUD-3)", () => {
+    const campos = changedFields(
+      ["nombreCompleto", "correo", "telefono"],
+      { nombreCompleto: "Ana", correo: "ana@uni.edu", telefono: "555-0100" },
+      { nombreCompleto: "Ana", correo: "ana@uni.edu", telefono: null },
+    );
+    expect(campos).toEqual(["telefono"]);
+    const event = accountUpdatedEvent({
+      usuarioId: 8,
+      rol: "docente",
+      campos,
+      origin: MANUAL_ORIGIN,
+    });
+    expect(event.datos).toEqual({
+      campos: ["telefono"],
+      rol: "docente",
+      origen: "manual",
+    });
+    expect(JSON.stringify(event.datos)).not.toContain("555");
+  });
+});
+
+describe("accountActiveChangedEvent (DM-AUD-1, DM-AUD-3)", () => {
+  it.each([
+    [false, "usuario.desactivado"],
+    [true, "usuario.reactivado"],
+  ] as const)(
+    "activo %s is %s on the Usuario, field activo, role docente",
+    (activo, accion) => {
+      const event = accountActiveChangedEvent({
+        usuarioId: 9,
+        rol: "docente",
+        activo,
+        origin: MANUAL_ORIGIN,
+      });
+      expect(event.accion).toBe(accion);
+      expect(event.entidadTipo).toBe("Usuario");
+      expect(event.entidadId).toBe(9);
+      expect(event.datos).toEqual({
+        campos: ["activo"],
+        rol: "docente",
+        origen: "manual",
+      });
+    },
+  );
 });
 
 describe("buildAuditEvents", () => {
@@ -241,9 +440,12 @@ describe("buildAuditEvents", () => {
       { usuarioId: 5, rol: "docente", kind: "creado", campos: [] },
     ]);
     const accountEvent = events[1];
-    if (accountEvent.entidadTipo !== "Usuario")
-      throw new Error("expected Usuario");
-    expect(accountEvent.datos.importacionSha256).toBe("d".repeat(64));
+    if (accountEvent.accion !== "usuario.creado")
+      throw new Error("expected usuario.creado");
+    expect(accountEvent.datos).toMatchObject({
+      origen: "importacion",
+      importacionSha256: "d".repeat(64),
+    });
   });
 });
 
@@ -256,9 +458,10 @@ describe("AUDITABLE_USER_FIELDS includes facultadId (SR-16)", () => {
     const event = accountCreatedEvent({
       usuarioId: 9,
       rol: "secretaria",
-      importacionSha256: "e".repeat(64),
+      origin: { origen: "importacion", importacionSha256: "e".repeat(64) },
     });
-    if (event.entidadTipo !== "Usuario") throw new Error("expected Usuario");
+    if (event.accion !== "usuario.creado")
+      throw new Error("expected usuario.creado");
     expect(event.datos.campos).toContain("facultadId");
     expect(JSON.stringify(event.datos)).not.toMatch(/facultadId"\s*:/);
   });
@@ -277,7 +480,7 @@ describe("credential-leak pins (decision 22)", () => {
       usuarioId: 1,
       rol: "docente",
       campos: ["nombreCompleto"],
-      importacionSha256: "e".repeat(64),
+      origin: { origen: "importacion", importacionSha256: "e".repeat(64) },
       // @ts-expect-error — `clave` is not a member of UserChangedPayload; a
       // credential can never be smuggled onto an update event's `datos`.
       clave: "should-not-typecheck",
@@ -929,6 +1132,80 @@ describe("write results to events (AL-ONE, CM-AUD-1)", () => {
     expect(asignaturaWriteEvents({ kind: "inactive" })).toEqual([]);
     expect(grupoWriteEvents({ kind: "inactive" })).toEqual([]);
   });
+
+  describe("docenteWriteEvents (DM-14, DM-AUD-2)", () => {
+    type DocenteResult = DocenteWriteResult | DocenteActiveResult;
+    const DOCENTE_EVENT_COUNT: Record<DocenteResult["kind"], 0 | 1> = {
+      updated: 1,
+      changed: 1,
+      unchanged: 0,
+      not_found: 0,
+      inactive: 0,
+      correo_taken: 0,
+      has_active_groups: 0,
+    };
+    const docenteResults: DocenteResult[] = [
+      { kind: "updated", id: 3, campos: ["correo"] },
+      { kind: "changed", id: 3, activo: false },
+      { kind: "unchanged", id: 3 },
+      { kind: "not_found" },
+      { kind: "inactive" },
+      { kind: "correo_taken" },
+      { kind: "has_active_groups", count: 2 },
+    ];
+
+    it("gives one event per success and [] per refusal and no-op", () => {
+      expect(new Set(docenteResults.map((r) => r.kind))).toEqual(
+        new Set(Object.keys(DOCENTE_EVENT_COUNT)),
+      );
+      for (const result of docenteResults) {
+        expect(docenteWriteEvents(result)).toHaveLength(
+          DOCENTE_EVENT_COUNT[result.kind],
+        );
+      }
+    });
+
+    it("maps each success to its manual-origin builder", () => {
+      expect(
+        docenteWriteEvents({
+          kind: "updated",
+          id: 3,
+          campos: ["nombreCompleto", "telefono"],
+        }),
+      ).toEqual([
+        accountUpdatedEvent({
+          usuarioId: 3,
+          rol: "docente",
+          campos: ["nombreCompleto", "telefono"],
+          origin: MANUAL_ORIGIN,
+        }),
+      ]);
+      for (const activo of [false, true]) {
+        expect(docenteWriteEvents({ kind: "changed", id: 3, activo })).toEqual([
+          accountActiveChangedEvent({
+            usuarioId: 3,
+            rol: "docente",
+            activo,
+            origin: MANUAL_ORIGIN,
+          }),
+        ]);
+      }
+    });
+
+    it("every payload is the three keys campos, rol and origen: no digest, no value (DM-AUD-3)", () => {
+      const events = docenteResults.flatMap((r) => docenteWriteEvents(r));
+      expect(events).toHaveLength(2);
+      for (const event of events) {
+        expect(AUDIT_ACTIONS).toContain(event.accion);
+        expect(event.entidadTipo).toBe("Usuario");
+        expect(Object.keys(event.datos).toSorted()).toEqual([
+          "campos",
+          "origen",
+          "rol",
+        ]);
+      }
+    });
+  });
 });
 
 describe("review event builders (RF-07, RF-08, RNF-06, RN-02)", () => {
@@ -1403,6 +1680,107 @@ describe("enrollment event builders (student-enrollment SE-8, RNF-06)", () => {
   });
 });
 
+describe("inscription read event builders (catalog-schedule D10, RNF-06, audit-log delta)", () => {
+  const args = {
+    facultadId: 3,
+    periodo: "2026-S2",
+    status: "active",
+    filters: { q: true, asignatura: false, grupo: true },
+    page: 2,
+    total: 17,
+  } as const;
+  const builders = [
+    ["inscripcion.lista.consultada", inscripcionListaConsultadaEvent],
+    [
+      "inscripcion.estudiantes.consultada",
+      inscripcionEstudiantesConsultadaEvent,
+    ],
+  ] as const;
+
+  it.each(builders)(
+    "%s is on the Facultad of the caller, not on a student",
+    (accion, build) => {
+      const event = build(args);
+
+      expect(event.accion).toBe(accion);
+      expect(event.entidadTipo).toBe("Facultad");
+      expect(event.entidadId).toBe(3);
+      expect(AUDIT_ACTIONS).toContain(accion);
+    },
+  );
+
+  it.each(builders)(
+    "%s carries exactly the closed payload keys, the three filters as booleans",
+    (_accion, build) => {
+      const event = build(args);
+
+      expect(event.datos).toEqual({
+        periodo: "2026-S2",
+        status: "active",
+        filters: { q: true, asignatura: false, grupo: true },
+        page: 2,
+        total: 17,
+      });
+      expect(Object.keys(event.datos)).toEqual([
+        "periodo",
+        "status",
+        "filters",
+        "page",
+        "total",
+      ]);
+      expect(Object.keys((event.datos as { filters: object }).filters)).toEqual(
+        ["q", "asignatura", "grupo"],
+      );
+    },
+  );
+
+  it.each(builders)(
+    "%s keeps no search text, student id, name, CIF, group id or request count",
+    (_accion, build) => {
+      const event = build({
+        ...args,
+        q: "Pérez",
+        estudianteId: 777,
+        nombreCompleto: "Ana Pérez",
+        cif: "2020-0481",
+        grupoId: 9051,
+        solicitudes: 4242,
+        filters: {
+          ...args.filters,
+          q: "Pérez",
+          asignatura: "MAT-101",
+          grupo: "9051",
+        },
+      } as unknown as Parameters<typeof build>[0]);
+
+      expect(Object.keys(event.datos)).toEqual([
+        "periodo",
+        "status",
+        "filters",
+        "page",
+        "total",
+      ]);
+      expect(JSON.stringify(event)).not.toMatch(
+        /Pérez|Perez|777|Ana|2020-0481|9051|4242|MAT-101/,
+      );
+      expect((event.datos as { filters: object }).filters).toEqual({
+        q: false,
+        asignatura: false,
+        grupo: false,
+      });
+    },
+  );
+
+  it.each(builders)(
+    "%s serializes without any email, phone or credential key",
+    (_accion, build) => {
+      expect(JSON.stringify(build(args))).not.toMatch(
+        /correo|email|telefono|@|password|hash|clave|nombre|cif/i,
+      );
+    },
+  );
+});
+
 describe("report event builders (RF-17 e, RNF-06, audit-log delta)", () => {
   const event = solicitudRankingConsultadoEvent({
     carreraId: 4,
@@ -1641,6 +2019,24 @@ describe("escalation event builders (RF-10, RF-15, RNF-06, RN-02)", () => {
       },
     },
     {
+      name: "escalation for another reason (FE-31)",
+      event: solicitudEscaladaEvent({
+        solicitudId: 41,
+        escalamientoId: 9,
+        motivo: "otro",
+        estadoPrevio: "pendiente",
+        estadoNuevo: "en_revision_coordinacion",
+      }),
+      accion: "solicitud.escalada",
+      entidadId: 41,
+      datos: {
+        escalamientoId: 9,
+        motivo: "otro",
+        estadoPrevio: "pendiente",
+        estadoNuevo: "en_revision_coordinacion",
+      },
+    },
+    {
       name: "coordination answer",
       event: solicitudEscalamientoResueltoEvent({
         solicitudId: 41,
@@ -1693,6 +2089,23 @@ describe("escalation event builders (RF-10, RF-15, RNF-06, RN-02)", () => {
         if (typeof value === "string") expect(value).toMatch(/^[a-z_]+$/);
       }
     }
+  });
+
+  it("carries the code otro and never the description in its note (FE-31)", () => {
+    const description = "Situacion familiar: cuidado de un pariente enfermo";
+    const event = solicitudEscaladaEvent({
+      solicitudId: 41,
+      escalamientoId: 9,
+      motivo: "otro",
+      estadoPrevio: "pendiente",
+      estadoNuevo: "en_revision_coordinacion",
+      nota: description,
+    } as Parameters<typeof solicitudEscaladaEvent>[0]);
+
+    const serialized = JSON.stringify(event);
+    expect(serialized).toContain('"motivo":"otro"');
+    expect(serialized).not.toContain(description);
+    expect(serialized).not.toMatch(/familiar|pariente|nota/i);
   });
 
   it("drops a note, an answer, a teacher name or an email smuggled into the call", () => {
@@ -1921,5 +2334,310 @@ describe("coordinator queue read event (RF-10, RNF-06, E1)", () => {
     } as Parameters<typeof escalamientoColaConsultadaEvent>[0]);
 
     expect(JSON.stringify(event)).not.toMatch(/41|42|Perez|Diagnostico/);
+  });
+});
+
+describe("account cancelled event (RNF-04, RN-27, RNF-06, audit-log delta)", () => {
+  it("maps to usuario.cancelado on the student", () => {
+    const event = accountCancelledEvent({
+      usuarioId: 42,
+      solicitudes: 2,
+      documentos: 3,
+    });
+
+    expect(event.accion).toBe("usuario.cancelado");
+    expect(event.entidadTipo).toBe("Usuario");
+    expect(event.entidadId).toBe(42);
+    expect(AUDIT_ACTIONS).toContain("usuario.cancelado");
+  });
+
+  it("carries exactly the closed code and the two counts, whatever the student", () => {
+    const event = accountCancelledEvent({
+      usuarioId: 42,
+      solicitudes: 2,
+      documentos: 3,
+    });
+    expect(Object.keys(event.datos).sort()).toEqual([
+      "documentos",
+      "motivo",
+      "solicitudes",
+    ]);
+    expect(event.datos).toEqual({
+      motivo: "retencion_5_anios",
+      solicitudes: 2,
+      documentos: 3,
+    });
+    expect(
+      accountCancelledEvent({ usuarioId: 9, solicitudes: 0, documentos: 0 })
+        .datos,
+    ).toEqual({ motivo: "retencion_5_anios", solicitudes: 0, documentos: 0 });
+  });
+
+  it("drops a name, email, CIF, free text or request ids smuggled into the call", () => {
+    const event = accountCancelledEvent({
+      usuarioId: 42,
+      solicitudes: 2,
+      documentos: 3,
+      nombre: "Ana Perez",
+      correo: "ana.perez@uam.edu.ni",
+      cif: "20260701",
+      nota: "Diagnostico: depresion severa",
+      solicitudIds: [701, 702],
+      hashClave: "$2b$10$secret",
+    } as Parameters<typeof accountCancelledEvent>[0]);
+
+    expect(JSON.stringify(event)).not.toMatch(
+      /Ana|Perez|@|20260701|Diagnostico|701|702|secret/,
+    );
+  });
+});
+
+describe("document data recorded event (manual-document-data, MD-31, MD-33)", () => {
+  it("maps to documento.datos_registrados on the document, with the request in the payload", () => {
+    const event = documentDataRecordedEvent({
+      documentoId: 77,
+      solicitudId: 41,
+      campos: ["emisor"],
+    });
+
+    expect(event.accion).toBe("documento.datos_registrados");
+    expect(event.entidadTipo).toBe("DocumentoRespaldo");
+    expect(event.entidadId).toBe(77);
+    expect(AUDIT_ACTIONS).toContain("documento.datos_registrados");
+  });
+
+  it("carries exactly the request id and the changed field names, whatever the save", () => {
+    const one = documentDataRecordedEvent({
+      documentoId: 77,
+      solicitudId: 41,
+      campos: ["emisor"],
+    });
+    const many = documentDataRecordedEvent({
+      documentoId: 12,
+      solicitudId: 9,
+      campos: ["emisor", "reposo", "tipoDocumento", "tieneFirma"],
+    });
+
+    expect(Object.keys(one.datos).sort()).toEqual(["campos", "solicitudId"]);
+    expect(one.datos).toEqual({ solicitudId: 41, campos: ["emisor"] });
+    expect(Object.keys(many.datos).sort()).toEqual(["campos", "solicitudId"]);
+    expect(many.datos).toEqual({
+      solicitudId: 9,
+      campos: ["emisor", "reposo", "tipoDocumento", "tieneFirma"],
+    });
+  });
+
+  it("reports every field of the closed list by its own name, and no other name", () => {
+    const names: DocumentDataField[] = [...DOCUMENT_DATA_FIELDS];
+    expect(names).toEqual([
+      "nombreEstudiante",
+      "emisor",
+      "fechaEmision",
+      "reposo",
+      "tipoDocumento",
+      "tieneFirma",
+      "tieneSello",
+    ]);
+    for (const name of names) {
+      const event = documentDataRecordedEvent({
+        documentoId: 77,
+        solicitudId: 41,
+        campos: [name],
+      });
+      expect(event.datos).toEqual({ solicitudId: 41, campos: [name] });
+      const { campos } = event.datos as unknown as {
+        campos: readonly string[];
+      };
+      expect(campos).toHaveLength(1);
+      expect(DOCUMENT_DATA_FIELDS as readonly string[]).toContain(campos[0]);
+    }
+  });
+
+  it("reports a cleared value by name, like any other change, with no value", () => {
+    const event = documentDataRecordedEvent({
+      documentoId: 77,
+      solicitudId: 41,
+      campos: ["emisor"],
+    });
+    expect(event.datos).toEqual({ solicitudId: 41, campos: ["emisor"] });
+    expect(JSON.stringify(event.datos)).toBe(
+      '{"solicitudId":41,"campos":["emisor"]}',
+    );
+  });
+
+  it("drops a name, issuer, date, day count, type code or mark smuggled into the call", () => {
+    const event = documentDataRecordedEvent({
+      documentoId: 77,
+      solicitudId: 41,
+      campos: ["emisor", "reposo", "tipoDocumento", "tieneFirma"],
+      nombreEstudiante: "Ana Lopez",
+      emisor: "Clinica Santa Fe",
+      fechaEmision: "2026-11-05",
+      reposoDesde: "2026-11-05",
+      reposoHasta: "2026-11-07",
+      dias: 3,
+      tipoDocumento: "constancia_medica",
+      tieneFirma: false,
+      tieneSello: true,
+    } as Parameters<typeof documentDataRecordedEvent>[0]);
+
+    const serialized = JSON.stringify(event);
+    expect(serialized).not.toMatch(
+      /Ana|Lopez|Clinica|Santa Fe|\d{4}-\d{2}-\d{2}|"dias"|constancia_medica|true|false/,
+    );
+    expect(Object.keys(event.datos).sort()).toEqual(["campos", "solicitudId"]);
+  });
+});
+
+describe("parameter change events (normative-parameters, NP-AUD-1, NP-AUD-3)", () => {
+  const CAUSES_BEFORE = [
+    { codigo: "medica", activa: true, posicion: 1 },
+    { codigo: "maternidad_paternidad", activa: true, posicion: 2 },
+    { codigo: "actividad_representativa", activa: true, posicion: 3 },
+    { codigo: "intercambio_academico", activa: true, posicion: 4 },
+    { codigo: "fuerza_mayor", activa: true, posicion: 5 },
+  ];
+  const CAUSES_AFTER = [
+    { codigo: "maternidad_paternidad", activa: true, posicion: 1 },
+    { codigo: "medica", activa: true, posicion: 2 },
+    { codigo: "actividad_representativa", activa: false, posicion: 3 },
+    { codigo: "intercambio_academico", activa: true, posicion: 4 },
+    { codigo: "fuerza_mayor", activa: true, posicion: 5 },
+  ];
+  const MAP_BEFORE = {
+    constancia_medica: ["medica", "maternidad_paternidad"],
+    constancia_institucional: ["fuerza_mayor"],
+    otro: [],
+  };
+  const MAP_AFTER = {
+    constancia_medica: ["medica"],
+    constancia_institucional: ["fuerza_mayor", "intercambio_academico"],
+    otro: [],
+  };
+  const CALENDAR_BEFORE = [
+    { fecha: "2026-12-08", descripcion: "Inmaculada Concepcion" },
+  ];
+  const CALENDAR_AFTER = [
+    { fecha: "2026-12-08", descripcion: "Inmaculada Concepcion" },
+    { fecha: "2026-12-25", descripcion: "SENTINEL-DESC" },
+  ];
+
+  it.each([
+    ["plazo_remision_dias", 2, 3],
+    ["alerta_dias", 1, 2],
+    ["presentacion_tardia_dias", 2, 4],
+    ["ventana_presentacion_dias", 30, 60],
+    ["umbral_reincidencia", 3, 2],
+    ["tamano_maximo_mib", 10, 5],
+    ["causas", CAUSES_BEFORE, CAUSES_AFTER],
+    ["tipo_documento_causa", MAP_BEFORE, MAP_AFTER],
+    [
+      "calendario",
+      CALENDAR_BEFORE.map((d) => d.fecha),
+      CALENDAR_AFTER.map((d) => d.fecha),
+    ],
+  ] as const)(
+    "%s: one event of the closed action and entity type, payload { clave, antes, despues }",
+    (clave, antes, despues) => {
+      const input =
+        clave === "calendario"
+          ? { clave, antes: CALENDAR_BEFORE, despues: CALENDAR_AFTER }
+          : { clave, antes, despues };
+
+      const event = parameterChangedEvent(input);
+
+      expect(event.accion).toBe("parametro.actualizado");
+      expect(event.entidadTipo).toBe("Parametro");
+      expect(event.entidadId).toBeNull();
+      expect(Object.keys(event.datos).sort()).toEqual([
+        "antes",
+        "clave",
+        "despues",
+      ]);
+      expect(event.datos).toEqual({ clave, antes, despues });
+    },
+  );
+
+  it("keeps a scalar as the integer on both sides", () => {
+    const event = parameterChangedEvent({
+      clave: "alerta_dias",
+      antes: 1,
+      despues: 2,
+    });
+
+    expect(JSON.stringify(event.datos)).toBe(
+      '{"clave":"alerta_dias","antes":1,"despues":2}',
+    );
+  });
+
+  it("drops the calendar descriptions, so the free text cannot reach Datos", () => {
+    const event = parameterChangedEvent({
+      clave: "calendario",
+      antes: CALENDAR_BEFORE,
+      despues: CALENDAR_AFTER,
+    });
+
+    expect(event.datos).toEqual({
+      clave: "calendario",
+      antes: ["2026-12-08"],
+      despues: ["2026-12-08", "2026-12-25"],
+    });
+    expect(JSON.stringify(event)).not.toMatch(/SENTINEL-DESC|Inmaculada/);
+  });
+
+  it("copies the cause fields by name, so a field smuggled into an item is dropped", () => {
+    const event = parameterChangedEvent({
+      clave: "causas",
+      antes: CAUSES_BEFORE,
+      despues: CAUSES_AFTER.map((c) => ({ ...c, nota: "SENTINEL-NOTE" })),
+    });
+
+    expect(event.datos).toEqual({
+      clave: "causas",
+      antes: CAUSES_BEFORE,
+      despues: CAUSES_AFTER,
+    });
+    expect(JSON.stringify(event)).not.toContain("SENTINEL-NOTE");
+  });
+
+  describe("parameterWriteEvents", () => {
+    it("emits one event per applied change, in order", () => {
+      const events = parameterWriteEvents({
+        kind: "updated",
+        changes: [
+          { clave: "alerta_dias", antes: 1, despues: 2 },
+          { clave: "umbral_reincidencia", antes: 3, despues: 4 },
+        ],
+      });
+
+      expect(events.map((e) => e.datos)).toEqual([
+        { clave: "alerta_dias", antes: 1, despues: 2 },
+        { clave: "umbral_reincidencia", antes: 3, despues: 4 },
+      ]);
+      expect(events.every((e) => e.accion === "parametro.actualizado")).toBe(
+        true,
+      );
+    });
+
+    it("emits nothing for an unchanged save", () => {
+      expect(parameterWriteEvents({ kind: "unchanged" })).toEqual([]);
+    });
+
+    it("emits nothing for an invalid save", () => {
+      expect(
+        parameterWriteEvents({
+          kind: "invalid",
+          clave: "alerta_dias",
+          reason: "schema",
+        }),
+      ).toEqual([]);
+      expect(
+        parameterWriteEvents({
+          kind: "invalid",
+          clave: "alerta_dias",
+          reason: "alert_not_below_remission",
+        }),
+      ).toEqual([]);
+    });
   });
 });

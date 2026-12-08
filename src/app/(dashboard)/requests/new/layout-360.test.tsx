@@ -58,6 +58,7 @@ const GROUPS = [
   },
 ];
 const DOC = { id: 5, nombreOriginal: LONG_NAME, tamanoBytes: 2048 };
+const LIMITS = { filingWindowDays: 30, maxDocumentMib: 10 };
 
 /** Width in px a base (non-breakpoint) width utility forces, or null. */
 function fixedWidth(token: string): number | null {
@@ -122,7 +123,10 @@ describe.each([
       <SubjectsStep groups={GROUPS} selected={[]} hasDates degraded={false} />
     ),
   ],
-  ["documents", () => <DocumentsStep draftId={4} documents={[DOC]} />],
+  [
+    "documents",
+    () => <DocumentsStep draftId={4} documents={[DOC]} limits={LIMITS} />,
+  ],
   [
     "review",
     () => (
@@ -165,7 +169,7 @@ describe("enrollment notice at 360 px", () => {
 
 describe("long content at 360 px", () => {
   it("truncates a long file name in the documents step", () => {
-    renderIntl(<DocumentsStep draftId={4} documents={[DOC]} />);
+    renderIntl(<DocumentsStep draftId={4} documents={[DOC]} limits={LIMITS} />);
     expect(screen.getByText(LONG_NAME)).toHaveClass("truncate");
   });
 
@@ -186,7 +190,7 @@ describe("long content at 360 px", () => {
   });
 
   it("keeps the view link from squeezing or widening a document row", () => {
-    renderIntl(<DocumentsStep draftId={4} documents={[DOC]} />);
+    renderIntl(<DocumentsStep draftId={4} documents={[DOC]} limits={LIMITS} />);
     const name = screen.getByText(LONG_NAME);
     expect(name.parentElement).toHaveClass("min-w-0");
     const view = screen.getByRole("link", { name: `Ver ${LONG_NAME}` });
@@ -333,4 +337,123 @@ describe("consent checkbox at 360 px (RNF-11; scenario: 360 px and accessibility
     expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
     expect(results.passes.length).toBeGreaterThan(0);
   });
+});
+
+// FE-18 and FE-19 (RNF-11): the recap and the notice at 360 px. Static guard as
+// above: no fixed width over the viewport, text that wraps, a link that keeps
+// its 44 px target, and no accessibility violation with the notice showing.
+describe("dates recap and future-start notice at 360 px (FE-18, FE-19)", () => {
+  const FUTURE = { from: "2026-11-10", to: "2026-11-12" };
+  const TODAY = "2026-11-02";
+
+  const steps = [
+    [
+      "subjects",
+      () => (
+        <SubjectsStep
+          groups={GROUPS}
+          selected={[]}
+          hasDates
+          degraded={false}
+          range={FUTURE}
+          today={TODAY}
+        />
+      ),
+    ],
+    [
+      "documents",
+      () => (
+        <DocumentsStep
+          draftId={4}
+          documents={[DOC]}
+          range={FUTURE}
+          today={TODAY}
+          limits={LIMITS}
+        />
+      ),
+    ],
+  ] as const;
+
+  it.each(steps)(
+    "sets no width above the viewport on the %s step",
+    (_name, step) => {
+      renderIntl(step());
+      expect(screen.getByRole("note")).toBeInTheDocument();
+      expect(tooWide(document.body)).toEqual([]);
+    },
+  );
+
+  it.each(steps)(
+    "keeps the footer actions on the full row on the %s step",
+    (_name, step) => {
+      renderIntl(step());
+      const actions = footerActions();
+      expect(actions.length).toBeGreaterThan(0);
+      for (const action of actions) {
+        expect(fillsTheRow(action), action.textContent ?? "").toBe(true);
+      }
+    },
+  );
+
+  it("lets the dates and the notice wrap instead of widening the card", () => {
+    renderIntl(steps[0][1]());
+    expect(screen.getByText(/^Del martes/)).toHaveClass("break-words");
+    expect(screen.getByRole("note")).toHaveClass("break-words");
+  });
+
+  it("keeps the edit link at a 44 px target", () => {
+    renderIntl(steps[1][1]());
+    expect(screen.getByRole("link", { name: "Editar fechas" })).toHaveClass(
+      "min-h-11",
+    );
+  });
+
+  it("sets no width above the viewport on step 1 with the notice", () => {
+    renderIntl(
+      <CauseDatesStep
+        initial={{
+          causa: "medica",
+          fechaInicio: FUTURE.from,
+          fechaFin: FUTURE.to,
+        }}
+        today={TODAY}
+      />,
+    );
+    expect(screen.getByRole("note")).toHaveClass("break-words");
+    expect(tooWide(document.body)).toEqual([]);
+  });
+
+  it("sets no width above the viewport on the review with the notice", () => {
+    renderIntl(
+      <ReviewStep
+        draft={{
+          causa: "medica",
+          fechaInicio: FUTURE.from,
+          fechaFin: FUTURE.to,
+        }}
+        groups={GROUPS}
+        documents={[DOC]}
+        degraded={false}
+        today={TODAY}
+      />,
+    );
+    expect(screen.getByRole("note")).toBeInTheDocument();
+    expect(tooWide(document.body)).toEqual([]);
+  });
+
+  it.each(["es", "en"] as const)(
+    "reports no accessibility violation with the recap and the notice in %s",
+    async (locale) => {
+      for (const [, step] of steps) {
+        const { container, unmount } = renderIntl(step(), locale);
+        const results = await axe.run(container, {
+          runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
+          rules: { "color-contrast": { enabled: false } },
+        });
+
+        expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+        unmount();
+      }
+    },
+  );
 });

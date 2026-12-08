@@ -1,6 +1,6 @@
-import { screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import { createTranslator } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   messages,
@@ -8,14 +8,21 @@ import {
 } from "@/app/(dashboard)/requests/new/test-support";
 import type { Draft } from "@/lib/data/solicitudes";
 import { rolesSolicitantes } from "@/lib/auth/permissions";
+import { DEFAULT_PARAMETERS } from "@/lib/parameters/registry";
 
-const { requireRole, openDraft, listEnrollmentFailSoft, hasActive } =
-  vi.hoisted(() => ({
-    requireRole: vi.fn(),
-    openDraft: vi.fn(),
-    listEnrollmentFailSoft: vi.fn(),
-    hasActive: vi.fn(),
-  }));
+const {
+  requireRole,
+  openDraft,
+  listEnrollmentFailSoft,
+  hasActive,
+  getNormativeParameters,
+} = vi.hoisted(() => ({
+  requireRole: vi.fn(),
+  openDraft: vi.fn(),
+  listEnrollmentFailSoft: vi.fn(),
+  hasActive: vi.fn(),
+  getNormativeParameters: vi.fn(),
+}));
 const deps = vi.hoisted(() => ({
   store: { id: "store" },
   schedule: { id: "schedule" },
@@ -28,6 +35,15 @@ vi.mock("@/lib/data/enrollment", () => ({
   hasActiveEnrollmentFailSoft: hasActive,
 }));
 vi.mock("@/lib/intake/deps", () => ({ getIntakeDeps: () => deps }));
+// The loader is the only source of the limits the flow shows (NP-17, A11).
+vi.mock("@/lib/parameters/loader", () => ({ getNormativeParameters }));
+vi.mock("@/app/(dashboard)/requests/new/flow-steps", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/app/(dashboard)/requests/new/flow-steps")
+    >();
+  return { ...actual, FlowSteps: vi.fn(actual.FlowSteps) };
+});
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) =>
     createTranslator({
@@ -48,6 +64,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
+import { FlowSteps } from "@/app/(dashboard)/requests/new/flow-steps";
 import NewRequestPage from "@/app/(dashboard)/requests/new/page";
 
 const EMPTY: Draft = {
@@ -93,6 +110,12 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ data: [GROUP], degraded: false, enrolled: true });
   hasActive.mockReset().mockResolvedValue(true);
+  getNormativeParameters.mockReset().mockResolvedValue({
+    values: DEFAULT_PARAMETERS,
+    fallback: [],
+    degraded: false,
+  });
+  vi.mocked(FlowSteps).mockClear();
 });
 
 describe("NewRequestPage guard (RNF-01)", () => {
@@ -108,6 +131,7 @@ describe("NewRequestPage guard (RNF-01)", () => {
     ).rejects.toThrow("NEXT_REDIRECT");
     expect(openDraft).not.toHaveBeenCalled();
     expect(listEnrollmentFailSoft).not.toHaveBeenCalled();
+    expect(getNormativeParameters).not.toHaveBeenCalled();
   });
 
   it("opens the draft of the session user only, with the store port", async () => {
@@ -117,6 +141,77 @@ describe("NewRequestPage guard (RNF-01)", () => {
     expect(userId).toBe(7);
     expect(now).toBeInstanceOf(Date);
     expect(store).toBe(deps.store);
+  });
+});
+
+describe("NewRequestPage limits (NP-17, A13)", () => {
+  it("reads the parameters once and hands the flow the limits in force", async () => {
+    getNormativeParameters.mockResolvedValue({
+      values: {
+        ...DEFAULT_PARAMETERS,
+        filingWindowDays: 10,
+        maxDocumentMib: 7,
+      },
+      fallback: [],
+      degraded: false,
+    });
+
+    await renderPage();
+
+    expect(getNormativeParameters).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(FlowSteps).mock.calls[0][0].limits).toEqual({
+      filingWindowDays: 10,
+      maxDocumentMib: 7,
+    });
+  });
+
+  it("shows the documents step the maximum size in force", async () => {
+    openDraft.mockResolvedValue(WITH_DETAILS);
+    getNormativeParameters.mockResolvedValue({
+      values: { ...DEFAULT_PARAMETERS, maxDocumentMib: 7 },
+      fallback: [],
+      degraded: false,
+    });
+
+    await renderPage({ step: "3" });
+
+    expect(screen.getByText(/de hasta 7 MB/)).toBeInTheDocument();
+  });
+
+  it("reads nothing when the draft cannot be opened", async () => {
+    openDraft.mockRejectedValue(new Error("down"));
+
+    await renderPage();
+
+    expect(getNormativeParameters).not.toHaveBeenCalled();
+  });
+});
+
+describe("NewRequestPage causes (NP-11)", () => {
+  it("hands the flow the active causes in the stored order", async () => {
+    getNormativeParameters.mockResolvedValue({
+      values: {
+        ...DEFAULT_PARAMETERS,
+        causes: [
+          { codigo: "medica", activa: true, posicion: 1 },
+          { codigo: "intercambio_academico", activa: false, posicion: 2 },
+          { codigo: "fuerza_mayor", activa: true, posicion: 3 },
+          { codigo: "maternidad_paternidad", activa: true, posicion: 4 },
+          { codigo: "actividad_representativa", activa: true, posicion: 5 },
+        ],
+      },
+      fallback: [],
+      degraded: false,
+    });
+
+    await renderPage();
+
+    expect(vi.mocked(FlowSteps).mock.calls[0][0].causes).toEqual([
+      "medica",
+      "fuerza_mayor",
+      "maternidad_paternidad",
+      "actividad_representativa",
+    ]);
   });
 });
 
@@ -374,5 +469,187 @@ describe("NewRequestPage fail-soft (A7)", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "No pudimos cargar tu borrador.",
     );
+  });
+});
+
+// FE-18 and FE-19 (RF-01, Table 13 row 15): the server reads "today" in Managua
+// and passes it down. The recap tops steps 2 and 3, the notice sits on steps 1
+// and 4, and none of it blocks anything.
+describe("NewRequestPage dates recap and future-start notice (FE-18, FE-19)", () => {
+  const NOTICE = /posterior a hoy/;
+  const RECAP_LABEL = "Fechas de ausencia";
+
+  function at(instant: string) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(instant));
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("takes today in Managua: 2026-11-20 05:30 UTC is still 2026-11-19, so a start of 2026-11-20 is ahead", async () => {
+    at("2026-11-20T05:30:00Z");
+    openDraft.mockResolvedValue({
+      ...WITH_DETAILS,
+      fechaInicio: "2026-11-20",
+      fechaFin: "2026-11-21",
+    });
+    await renderPage({ step: "1" });
+
+    expect(screen.getByRole("note")).toHaveTextContent(NOTICE);
+  });
+
+  it("shows no notice for a start that is today in Managua, though it is tomorrow in UTC", async () => {
+    at("2026-11-20T05:30:00Z");
+    openDraft.mockResolvedValue({
+      ...WITH_DETAILS,
+      fechaInicio: "2026-11-19",
+      fechaFin: "2026-11-21",
+    });
+    await renderPage({ step: "1" });
+
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("shows the notice at 2026-11-02 02:00 UTC for a start of 2026-11-02 (it is still 2026-11-01 in Managua)", async () => {
+    at("2026-11-02T02:00:00Z");
+    openDraft.mockResolvedValue({
+      ...WITH_DETAILS,
+      fechaInicio: "2026-11-02",
+      fechaFin: "2026-11-03",
+    });
+    await renderPage({ step: "1" });
+
+    expect(screen.getByRole("note")).toHaveTextContent(NOTICE);
+  });
+
+  it("keeps step 1 usable with the notice shown", async () => {
+    at("2026-11-02T18:00:00Z");
+    openDraft.mockResolvedValue({
+      ...WITH_DETAILS,
+      fechaInicio: "2026-11-10",
+      fechaFin: "2026-11-12",
+    });
+    await renderPage({ step: "1" });
+
+    expect(screen.getByRole("note")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+    expect(screen.getByLabelText("Fecha de inicio")).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the recap at step 2 with the draft's dates and a way back to step 1", async () => {
+    at("2026-11-02T18:00:00Z");
+    openDraft.mockResolvedValue(WITH_DETAILS);
+    await renderPage({ step: "2" });
+
+    expect(screen.getByText(RECAP_LABEL)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Del jueves, 1 de octubre de 2026 al sábado, 3 de octubre de 2026",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Editar fechas" })).toHaveAttribute(
+      "href",
+      "/requests/new?step=1",
+    );
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("shows the recap at step 3 too", async () => {
+    at("2026-11-02T18:00:00Z");
+    openDraft.mockResolvedValue(WITH_DETAILS);
+    await renderPage({ step: "3" });
+
+    expect(screen.getByText(RECAP_LABEL)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Editar fechas" })).toHaveAttribute(
+      "href",
+      "/requests/new?step=1",
+    );
+  });
+
+  it.each(["2", "3"])(
+    "carries the notice in the recap at step %s for a future start",
+    async (step) => {
+      at("2026-11-02T18:00:00Z");
+      openDraft.mockResolvedValue({
+        ...WITH_DETAILS,
+        fechaInicio: "2026-11-10",
+        fechaFin: "2026-11-12",
+      });
+      await renderPage({ step });
+
+      expect(screen.getByRole("note")).toHaveTextContent(NOTICE);
+      expect(
+        screen.getByText(
+          "Del martes, 10 de noviembre de 2026 al jueves, 12 de noviembre de 2026",
+        ),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("shows no recap at step 2 without dates, and asks for them instead", async () => {
+    openDraft.mockResolvedValue({
+      ...EMPTY,
+      subjects: [{ grupoId: 1, asignaturaId: 10 }],
+    });
+    await renderPage({ step: "2" });
+
+    expect(screen.queryByText(RECAP_LABEL)).toBeNull();
+    expect(
+      screen.getByText(
+        "Indica primero las fechas de la ausencia para ver tus asignaturas.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no recap at step 3 when the dates are not usable (the end is before the start)", async () => {
+    openDraft.mockResolvedValue({
+      ...WITH_DETAILS,
+      fechaInicio: "2026-10-05",
+      fechaFin: "2026-10-03",
+    });
+    await renderPage({ step: "3" });
+
+    expect(screen.queryByText(RECAP_LABEL)).toBeNull();
+    expect(heading("Documentos de respaldo")).toBeInTheDocument();
+  });
+
+  it("puts the recap on steps 2 and 3 only: no recap on step 1 or on the review", async () => {
+    openDraft.mockResolvedValue(WITH_DETAILS);
+
+    await renderPage({ step: "1" });
+    expect(screen.queryByText(RECAP_LABEL)).toBeNull();
+    cleanup();
+
+    await renderPage({ step: "4" });
+    expect(screen.queryByText(RECAP_LABEL)).toBeNull();
+  });
+
+  it("repeats the notice under the period on the review and keeps submit enabled", async () => {
+    at("2026-11-02T18:00:00Z");
+    openDraft.mockResolvedValue({
+      ...WITH_DETAILS,
+      fechaInicio: "2026-11-10",
+      fechaFin: "2026-11-12",
+    });
+    await renderPage({ step: "4" });
+
+    const details = within(
+      screen.getByRole("region", { name: "Causa y fechas" }),
+    );
+    expect(details.getByRole("note")).toHaveTextContent(NOTICE);
+    expect(
+      screen.getByRole("button", { name: "Presentar solicitud" }),
+    ).toBeEnabled();
+  });
+
+  it("shows no notice on the review for a past start", async () => {
+    at("2026-11-02T18:00:00Z");
+    openDraft.mockResolvedValue(WITH_DETAILS);
+    await renderPage({ step: "4" });
+
+    expect(screen.queryByRole("note")).toBeNull();
   });
 });

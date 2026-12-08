@@ -71,6 +71,21 @@ export const rolesQueGestionanCatalogo: RolUsuario[] =
   rolesUsuario.filter(canManageCatalog);
 
 /**
+ * Who may edit, deactivate and reactivate a docente (docente-maintenance,
+ * DM-1, CM-ACC-1). Its own predicate, distinct from `canManageCatalog`:
+ * administrador and coordinacion keep the read-only list. Derived from the
+ * hierarchy (the roles that provision `docente` accounts), never a second role
+ * list.
+ */
+export function canManageDocentes(rol: RolUsuario | undefined): boolean {
+  return canAssignRole(rol, "docente");
+}
+
+/** Derived, never hand-listed — spread into `requireRole` at every call site. */
+export const rolesQueGestionanDocentes: RolUsuario[] =
+  rolesUsuario.filter(canManageDocentes);
+
+/**
  * One predicate, not a list: the only role tied to a single carrera.
  * `coordinacion` is scoped to its own carrera in the catalog.
  */
@@ -133,6 +148,40 @@ export const rolesRevisores = [
 export function canReviewRequests(rol: RolUsuario | undefined): boolean {
   return (
     rol !== undefined && (rolesRevisores as readonly string[]).includes(rol)
+  );
+}
+
+/**
+ * Roles that maintain the inscripciones of their facultad (enrollment-
+ * administration, EA-ACC-1, RF-12 a). Its own predicate, distinct from
+ * `canManageCatalog`: administrador and coordinacion do not maintain
+ * enrollments. Typed against `RolUsuario` so a renamed role is a compile error.
+ */
+export const rolesQueGestionanInscripciones = [
+  "secretaria",
+] as const satisfies readonly RolUsuario[];
+
+export function canManageEnrollments(rol: RolUsuario | undefined): boolean {
+  return (
+    rol !== undefined &&
+    (rolesQueGestionanInscripciones as readonly string[]).includes(rol)
+  );
+}
+
+/**
+ * Roles that open the parameters page and save a normative parameter
+ * (normative-parameters, NP-6, RNF-01). Parameters have no facultad scope, so
+ * any secretaria qualifies. Typed against `RolUsuario` so a renamed role is a
+ * compile error.
+ */
+export const rolesQueGestionanParametros = [
+  "secretaria",
+] as const satisfies readonly RolUsuario[];
+
+export function canManageParameters(rol: RolUsuario | undefined): boolean {
+  return (
+    rol !== undefined &&
+    (rolesQueGestionanParametros as readonly string[]).includes(rol)
   );
 }
 

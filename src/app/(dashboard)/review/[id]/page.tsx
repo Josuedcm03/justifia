@@ -4,6 +4,11 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { AbsenceReportsSection } from "@/app/(dashboard)/review/[id]/absence-reports-section";
+import {
+  ANSWER_DATE_OPTIONS,
+  AnswerBanner,
+  latestAnswer,
+} from "@/app/(dashboard)/review/[id]/answer-banner";
 import { DecisionDialog } from "@/app/(dashboard)/review/[id]/decision-dialog";
 import { EscalateDialog } from "@/app/(dashboard)/review/[id]/escalate-dialog";
 import { EscalationSection } from "@/app/(dashboard)/review/[id]/escalation-section";
@@ -14,6 +19,7 @@ import {
   DocumentsSection,
   HistorySection,
   RequestSection,
+  RequestSubtitle,
   Section,
   StudentSection,
   SubjectsSection,
@@ -36,7 +42,6 @@ import {
 } from "@/lib/data/solicitud-detail";
 import { isExtractionConfigured } from "@/lib/extraction/configured";
 import { deadlineStatus } from "@/lib/intake/business-days";
-import { calendar } from "@/lib/intake/calendar";
 import { isCausa } from "@/lib/intake/causes";
 import { managuaToday } from "@/lib/intake/dates";
 import { clockStartOf } from "@/lib/intake/deadline-clock";
@@ -48,6 +53,12 @@ import {
 import { diffRevision, type RevisionDiff } from "@/lib/intake/revision-diff";
 import type { RequestScope } from "@/lib/intake/request-scope";
 import { isVisibleState } from "@/lib/intake/states";
+import {
+  calendarOf,
+  deadlineRulesOf,
+  maxDocumentBytesOf,
+} from "@/lib/parameters/derive";
+import { getNormativeParameters } from "@/lib/parameters/loader";
 
 const POSITIVE_INTEGER = /^[1-9]\d*$/;
 /** The states that show a short note where the decision panel would be. */
@@ -108,6 +119,24 @@ function changesSinceReturn(detail: RequestDetail): RevisionDiff | null {
 }
 
 /**
+ * The RN-08 deadline state of a pending request, from the calendar and the
+ * rules in force. `alertDays` is the alert parameter the badge text states.
+ */
+async function pendingDeadline(detail: RequestDetail, now: Date) {
+  const { values } = await getNormativeParameters();
+  const rules = deadlineRulesOf(values);
+  return {
+    ...deadlineStatus(
+      managuaToday(clockStartOf(detail)),
+      managuaToday(now),
+      calendarOf(values),
+      rules,
+    ),
+    alertDays: rules.alertBusinessDays,
+  };
+}
+
+/**
  * The extracted-data read is fail-soft (RF-11): `listExtractions` already turns
  * a failed query into a degraded result, and this guard keeps even an
  * unexpected throw from taking the rest of the detail down. Only the error name
@@ -151,8 +180,10 @@ async function loadSignalsSafely(
  * in the page body, after authorisation and after the data loaded and every
  * derived value was built, before the JSX is returned (SR-11). An id the caller
  * may not see, a draft and an unknown id are the same `notFound()`. The
- * sections are a stack of labelled cards, so the RF-14 document signals are one
- * more entry.
+ * sections are a stack of labelled cards. While the request is `pendiente` the
+ * extracted-data section carries one manual data form per current document
+ * (RF-14 a-d, MD-23); the save redirects back here, so this read runs once per
+ * render (SR-11), and a decided request shows the same values read-only.
  */
 export default async function ReviewDetailPage({
   params,
@@ -177,22 +208,28 @@ export default async function ReviewDetailPage({
 
   const now = new Date();
   const pending = detail.estado === "pendiente";
+  // The coordination answer that sent the request back to the secretary: it
+  // shows first and changes the decision copy (FE-3, FE-4). Only a pending
+  // request can carry it; an open or decided request shows none.
+  const answer = pending ? latestAnswer(detail.escalamientos) : null;
   // The deadline starts at the effective start: a coordination answer moves it
-  // later by the business days spent there (RN-08, ES-5).
+  // later by the business days spent there (RN-08, ES-5). Only a pending
+  // request shows one, so only then are the parameters in force loaded; the
+  // same calendar and rules as the queue (RR-QUEUE, NP-15).
   const due =
-    pending && detail.presentadaEn
-      ? deadlineStatus(
-          managuaToday(clockStartOf(detail)),
-          managuaToday(now),
-          calendar,
-        )
-      : null;
+    pending && detail.presentadaEn ? await pendingDeadline(detail, now) : null;
   const templatesFor = pending ? renderedTemplates(detail) : null;
   const changes = changesSinceReturn(detail);
   // The remissions exist only once the request is approved (RF-09 c). They are
   // loaded with the rest, before the single audited read below.
   const remissions =
     detail.estado === "aprobada" ? await listRemissions(detail.id) : null;
+  // The special-format upload pre-checks against the maximum size in force
+  // (SD-LIMIT); only a marked approval shows it.
+  const specialFormatBytes =
+    remissions && detail.formatoEspecial
+      ? maxDocumentBytesOf((await getNormativeParameters()).values)
+      : null;
   // E17: a career without an active coordination account cannot be escalated
   // to. The email is not required here; a notice without recipient is blocked
   // later. The student's live career is read, never the snapshot name.
@@ -229,10 +266,29 @@ export default async function ReviewDetailPage({
     <div className="flex flex-col gap-8">
       <PageHeader
         title={t("detail.title", { name })}
-        description={t("detail.description", {
-          id: detail.id,
-          date: presented,
-        })}
+        description={
+          <RequestSubtitle
+            text={t("detail.description", { id: detail.id, date: presented })}
+            estado={detail.estado}
+            deadline={
+              due
+                ? {
+                    status: due.status,
+                    label: t(`detail.deadlineInline.${due.status}`, {
+                      date: format.dateTime(
+                        new Date(`${due.deadline}T00:00:00Z`),
+                        { day: "numeric", month: "short", timeZone: "UTC" },
+                      ),
+                    }),
+                    hint:
+                      due.status === "por_vencer"
+                        ? tQueue("deadline.dueSoon", { days: due.alertDays })
+                        : undefined,
+                  }
+                : null
+            }
+          />
+        }
         action={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             {templatesFor ? (
@@ -258,6 +314,7 @@ export default async function ReviewDetailPage({
       />
 
       <div className="flex flex-col gap-6">
+        {answer ? <AnswerBanner answer={answer} /> : null}
         {changes ? (
           <ChangesSection
             diff={changes}
@@ -265,32 +322,7 @@ export default async function ReviewDetailPage({
             retired={detail.documentosRetirados}
           />
         ) : null}
-        <RequestSection
-          detail={detail}
-          deadline={
-            due
-              ? {
-                  status: due.status,
-                  label: tQueue(
-                    {
-                      en_plazo: "deadline.onTime",
-                      por_vencer: "deadline.dueSoon",
-                      vencida: "deadline.overdue",
-                    }[due.status],
-                  ),
-                  due: tQueue("deadline.due", {
-                    date: format.dateTime(
-                      new Date(`${due.deadline}T00:00:00Z`),
-                      {
-                        dateStyle: "medium",
-                        timeZone: "UTC",
-                      },
-                    ),
-                  }),
-                }
-              : null
-          }
-        />
+        <RequestSection detail={detail} />
         <EscalationSection escalations={detail.escalamientos} />
         <StudentSection
           student={detail.estudiante}
@@ -299,25 +331,35 @@ export default async function ReviewDetailPage({
         <SubjectsSection classes={detail.clases} />
         <DocumentsSection documents={detail.documentos} />
         <ExtractionSection
+          solicitudId={detail.id}
           extractions={extractions}
           requestState={detail.estado}
           configured={isExtractionConfigured()}
+          editable={pending}
         />
-        {signals ? <SignalsSection signals={signals} /> : null}
+        {signals ? (
+          <SignalsSection
+            signals={signals}
+            documentNames={Object.fromEntries(
+              detail.documentos.map((doc) => [doc.id, doc.nombreOriginal]),
+            )}
+          />
+        ) : null}
         {remissions ? (
           <RemissionSection
             remissions={remissions}
             unassigned={detail.clases.filter((c) => c.docenteNombre === null)}
             specialFormat={
-              detail.formatoEspecial
-                ? {
+              specialFormatBytes === null
+                ? undefined
+                : {
                     solicitudId: detail.id,
                     attached: detail.formato && {
                       id: detail.formato.id,
                       nombreOriginal: detail.formato.nombreOriginal,
                     },
+                    maxDocumentBytes: specialFormatBytes,
                   }
-                : undefined
             }
           />
         ) : null}
@@ -335,12 +377,18 @@ export default async function ReviewDetailPage({
           decisions={detail.decisiones}
           revisions={detail.revisiones}
           retired={detail.documentosRetirados}
+          escalations={detail.escalamientos.length}
         />
         {templatesFor ? (
-          <Section id="decision" title={t("detail.sections.decision")}>
-            <p className="text-muted-foreground max-w-prose text-sm">
-              {t("detail.decisionPanel.description")}
-            </p>
+          <Section
+            id="decision"
+            title={t("detail.sections.decision")}
+            hint={
+              answer
+                ? t("detail.decisionPanel.descriptionAnswered")
+                : t("detail.decisionPanel.description")
+            }
+          >
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               {DECISION_ORDER.map((kind) => (
                 <DecisionDialog
@@ -354,6 +402,20 @@ export default async function ReviewDetailPage({
               <EscalateDialog
                 solicitudId={detail.id}
                 unavailableCareer={unavailableCareer}
+                previousAnswer={
+                  answer
+                    ? {
+                        text: answer.text,
+                        byline: t("detail.answerBanner.byline", {
+                          name: answer.authorName,
+                          date: format.dateTime(
+                            answer.answeredAt,
+                            ANSWER_DATE_OPTIONS,
+                          ),
+                        }),
+                      }
+                    : null
+                }
               />
             </div>
           </Section>

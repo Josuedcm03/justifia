@@ -28,11 +28,39 @@ describe("vercel.json (task 5.5)", () => {
     });
   });
 
-  it("registers exactly the two scheduled jobs, each once", () => {
+  it("runs data retention daily at 11:00 UTC (05:00 Managua, DR-11)", () => {
     const config = JSON.parse(readFileSync(CONFIG, "utf8"));
+    expect(config.crons).toContainEqual({
+      path: "/api/cron/retention",
+      schedule: "0 11 * * *",
+    });
+  });
+
+  it("runs the backup daily at 12:00 UTC, after retention, so it mirrors the day's deletions (DR-11, BK-1)", () => {
+    const config = JSON.parse(readFileSync(CONFIG, "utf8"));
+    expect(config.crons).toContainEqual({
+      path: "/api/cron/backup",
+      schedule: "0 12 * * *",
+    });
+    const hourOf = (path: string) =>
+      Number(
+        config.crons
+          .find((c: { path: string }) => c.path === path)
+          .schedule.split(" ")[1],
+      );
+    expect(hourOf("/api/cron/backup")).toBeGreaterThan(
+      hourOf("/api/cron/retention"),
+    );
+  });
+
+  it("registers exactly the four scheduled jobs, each once (DR-11)", () => {
+    const config = JSON.parse(readFileSync(CONFIG, "utf8"));
+    expect(config.crons).toHaveLength(4);
     expect(config.crons.map((c: { path: string }) => c.path).sort()).toEqual([
+      "/api/cron/backup",
       "/api/cron/intake-sweep",
       "/api/cron/remission-retry",
+      "/api/cron/retention",
     ]);
   });
 

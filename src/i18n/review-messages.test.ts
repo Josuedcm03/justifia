@@ -2,6 +2,8 @@ import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 
 import { templateKey } from "@/app/(dashboard)/review/template-key";
+import { TIPOS_DOCUMENTO } from "@/lib/document-data/types";
+import { DOCUMENT_DATA_ERROR_CODES } from "@/lib/document-data/validation";
 import { DECISION_TEMPLATES } from "@/lib/intake/decision-templates";
 import { ESCALATION_KINDS } from "@/lib/intake/escalation";
 import { RETURN_REASONS } from "@/lib/intake/return-reasons";
@@ -192,26 +194,36 @@ describe("review messages", () => {
 
   // Scenario "Translation keys present" (request-review): the staff consent fact.
   it.each(catalogs)(
-    "%s words the consent fact and both of its states",
+    "%s words the consent line and both of its states",
     (_l, m) => {
       const d = m.review.detail;
 
-      expect(d.fields.consent.trim().length).toBeGreaterThan(0);
-      expect(d.consent.recorded).toContain("{version}");
-      expect(d.consent.recorded).toContain("{date}");
-      expect(d.consent.notRecorded.trim().length).toBeGreaterThan(0);
-      expect(d.consent.notRecorded).not.toBe(d.consent.recorded);
+      expect(d.consent.line).toContain("{version}");
+      expect(d.consent.line).toContain("{date}");
+      expect(d.consent.lineNotRecorded.trim().length).toBeGreaterThan(0);
+      expect(d.consent.lineNotRecorded).not.toBe(d.consent.line);
     },
   );
 
-  it("words the legacy consent label as a neutral fact in each language", () => {
-    expect(es.review.detail.consent.notRecorded).toBe(
-      "No registrado (presentada antes de que existiera el consentimiento)",
+  it("words the legacy consent line as a neutral fact in each language", () => {
+    expect(es.review.detail.consent.lineNotRecorded).toBe(
+      "Consentimiento: no registrado (presentada antes de que existiera el consentimiento)",
     );
-    expect(en.review.detail.consent.notRecorded).toBe(
-      "Not recorded (presented before consent existed)",
+    expect(en.review.detail.consent.lineNotRecorded).toBe(
+      "Consent: not recorded (presented before consent existed)",
     );
   });
+
+  it.each(catalogs)(
+    "%s words the inline deadline of the detail header",
+    (_l, m) => {
+      const inline = m.review.detail.deadlineInline;
+
+      for (const text of [inline.en_plazo, inline.por_vencer, inline.vencida]) {
+        expect(text).toContain("{date}");
+      }
+    },
+  );
 
   // Scenario "Translation keys present" (request-review): the state tabs, the
   // paused-deadline badge and the texts of the two new tabs.
@@ -292,8 +304,10 @@ describe("review messages", () => {
         e.dialog.motivoLabel,
         e.dialog.motivo.sospecha_documento,
         e.dialog.motivo.caso_especial,
+        e.dialog.motivo.otro,
         e.dialog.noteLabel,
         e.dialog.noteHint,
+        e.dialog.noteHintOtro,
         e.dialog.counter,
         e.dialog.confirm,
         e.dialog.pending,
@@ -301,6 +315,7 @@ describe("review messages", () => {
         e.dialog.backToQueue,
         e.reasons.sospecha_documento,
         e.reasons.caso_especial,
+        e.reasons.otro,
         e.reasons.exceso_inasistencias,
         m.review.queue.result.escalada,
       ]) {
@@ -329,12 +344,22 @@ describe("review messages", () => {
     expect(e.dialog.motivo).toEqual({
       sospecha_documento: "Sospecha sobre un documento",
       caso_especial: "Caso especial (fuera de las causas del reglamento)",
+      otro: "Otro",
     });
     expect(e.errors.motivo_invalid).toBe(
       "Seleccione el motivo del escalamiento.",
     );
     expect(e.reasons.caso_especial).toBe("Caso especial");
+    expect(e.reasons.otro).toBe("Otro");
     expect(JSON.stringify(e)).not.toMatch(/escalación/i);
+  });
+
+  // FE-9: the English twins of the third motive.
+  it("words the third motive in English", () => {
+    const e = en.review.escalation;
+
+    expect(e.dialog.motivo.otro).toBe("Other");
+    expect(e.reasons.otro).toBe("Other");
   });
 
   it.each(catalogs)(
@@ -764,4 +789,447 @@ describe("review signals messages (validation-signals, RNF-12)", () => {
       );
     },
   );
+});
+
+// request-review: "Manual data UI i18n" (MD-25) for the signal names, the reason
+// and the evidence line of RN-11, RN-12 and RN-13.
+describe("review signals messages of the manual signals (RN-11, RN-12, RN-13)", () => {
+  it("words the three names as the owner specified", () => {
+    expect(es.review.signals.names.rn11).toBe("Firma ausente");
+    expect(es.review.signals.names.rn12).toBe("Sello ausente");
+    expect(es.review.signals.names.rn13).toBe(
+      "Formato no corresponde a la causa",
+    );
+    expect(en.review.signals.names.rn11).toBe("Signature missing");
+    expect(en.review.signals.names.rn12).toBe("Seal missing");
+    expect(en.review.signals.names.rn13).toBe(
+      "Format does not match the cause",
+    );
+  });
+
+  it.each(catalogs)(
+    "%s words the not registered reason as the secretary not having registered the datum",
+    (_l, m) => {
+      expect(m.review.signals.reasons.not_registered).toMatch(/secretar/i);
+      expect(m.review.signals.reasons.not_registered).toMatch(/regist/i);
+    },
+  );
+
+  it.each(catalogs)(
+    "%s words the documents evidence line with its placeholders",
+    (_l, m) => {
+      const line = m.review.signals.evidence.documents;
+
+      expect(line).toContain("{count");
+      expect(line).toContain("{documents}");
+      expect(line).toContain("plural");
+    },
+  );
+
+  it.each([
+    [
+      "es",
+      es,
+      {
+        one: "Documento que activa la señal: a.pdf",
+        other: "Documentos que activan la señal: a.pdf",
+      },
+    ],
+    [
+      "en",
+      en,
+      {
+        one: "Document that raises the signal: a.pdf",
+        other: "Documents that raise the signal: a.pdf",
+      },
+    ],
+  ] as const)(
+    "%s words the documents line in both numbers",
+    (locale, m, expected) => {
+      const t = createTranslator({
+        locale,
+        messages: m,
+        namespace: "review.signals.evidence",
+      });
+
+      expect(t("documents", { count: 1, documents: "a.pdf" })).toBe(
+        expected.one,
+      );
+      expect(t("documents", { count: 2, documents: "a.pdf" })).toBe(
+        expected.other,
+      );
+    },
+  );
+
+  it("keeps the evidence line free of ids, types and mark values", () => {
+    for (const m of [es, en]) {
+      expect(m.review.signals.evidence.documents).not.toMatch(
+        /\{id\}|\{type\}|constancia_|tieneFirma|hasSignature/,
+      );
+    }
+  });
+});
+
+describe("review manual document data messages (manual-document-data, MD-25, RNF-12)", () => {
+  // The form and the section keys by name, so deleting a key from both
+  // catalogs fails here even though the two would still be equal.
+  const FORM_KEYS = [
+    "manualBadge",
+    "marks.type",
+    "marks.signature",
+    "marks.seal",
+    "markValues.yes",
+    "markValues.no",
+    "markValues.unregistered",
+    "types.constancia_medica",
+    "types.constancia_institucional",
+    "types.otro",
+    "form.open",
+    "form.formLabel",
+    "form.intro",
+    "form.save",
+    "form.saving",
+    "form.ocrHint",
+    "form.fields.studentName",
+    "form.fields.restFrom",
+    "form.fields.restTo",
+    "form.errors.text_too_long",
+    "form.errors.date_invalid",
+    "form.errors.rest_incomplete",
+    "form.errors.rest_order",
+    "form.errors.type_invalid",
+    "form.errors.mark_invalid",
+    "form.failures.not_found",
+    "form.failures.not_editable",
+    "form.failures.unexpected",
+  ];
+
+  const keysOf = (m: typeof es) =>
+    leaves(m.review.extraction, "review.extraction").map(([key]) =>
+      key.replace("review.extraction.", ""),
+    );
+
+  it.each(catalogs)(
+    "%s has every form and section key, with a text",
+    (_l, m) => {
+      const found = new Map(
+        leaves(m.review.extraction, "review.extraction").map(([key, text]) => [
+          key.replace("review.extraction.", ""),
+          text,
+        ]),
+      );
+
+      for (const key of FORM_KEYS) {
+        expect(typeof found.get(key), key).toBe("string");
+        expect(String(found.get(key)).trim().length, key).toBeGreaterThan(0);
+      }
+    },
+  );
+
+  it("has the same review.extraction keys in both locales", () => {
+    expect(keysOf(es).length).toBeGreaterThan(FORM_KEYS.length);
+    expect(keysOf(en).sort()).toEqual(keysOf(es).sort());
+  });
+
+  it("has one refusal text for each validation error code and each failure", () => {
+    for (const m of [es, en]) {
+      const errors = Object.keys(m.review.extraction.form.errors).sort();
+      expect(errors).toEqual([...DOCUMENT_DATA_ERROR_CODES].sort());
+      expect(Object.keys(m.review.extraction.form.failures).sort()).toEqual([
+        "not_editable",
+        "not_found",
+        "unexpected",
+      ]);
+    }
+  });
+
+  it("has one type text for each document type", () => {
+    for (const m of [es, en]) {
+      expect(Object.keys(m.review.extraction.types).sort()).toEqual(
+        [...TIPOS_DOCUMENTO].sort(),
+      );
+    }
+  });
+
+  it("words the manual mark, the three mark states and the three types as the spec says", () => {
+    expect(es.review.extraction.manualBadge).toBe("Ingresado manualmente");
+    expect(en.review.extraction.manualBadge).toBe("Entered manually");
+    expect(es.review.extraction.markValues).toEqual({
+      yes: "Sí",
+      no: "No",
+      unregistered: "Sin registrar",
+    });
+    expect(en.review.extraction.markValues).toEqual({
+      yes: "Yes",
+      no: "No",
+      unregistered: "Not registered",
+    });
+    expect(es.review.extraction.types).toEqual({
+      constancia_medica: "Constancia médica",
+      constancia_institucional: "Constancia institucional",
+      otro: "Otro",
+    });
+    expect(en.review.extraction.types).toEqual({
+      constancia_medica: "Medical certificate",
+      constancia_institucional: "Institutional certificate",
+      otro: "Other",
+    });
+  });
+
+  it.each(catalogs)("%s keeps the placeholders of the form", (_l, m) => {
+    expect(m.review.extraction.form.formLabel).toContain("{name}");
+    expect(m.review.extraction.form.ocrHint).toContain("{value}");
+  });
+
+  it("is neutral professional Spanish with the formal address, with no voseo", () => {
+    const text = leaves(es.review.extraction)
+      .map(([, value]) => String(value))
+      .join(" ");
+
+    expect(text).not.toMatch(
+      /(vos|tenés|podés|querés|sabés|sos|mirá|revisá|fijate|hacé|verificá|contactá|escribí|seleccioná|indicá|ingresá|guardá)/i,
+    );
+    expect(text).not.toMatch(/che/i);
+    // The review screens address the secretary as "usted": the imperative of
+    // the form is the formal one, never the informal "tú".
+    expect(es.review.extraction.form.errors.date_invalid).toBe(
+      "Indique una fecha válida.",
+    );
+    expect(text).not.toMatch(
+      /\b(tu|tus|tienes|puedes|escribe|selecciona|indica)\b/i,
+    );
+  });
+});
+
+// flow-experience S1 (RF-16 c, FE-3): the answer banner of the staff detail.
+// Staff screens address the secretary as "usted"; the labels carry no verb.
+describe("coordination answer banner messages (FE-3, RF-16 c)", () => {
+  it("words the banner in neutral Spanish with the label of the requirement", () => {
+    expect(es.review.detail.answerBanner).toEqual({
+      title: "Respuesta de coordinación",
+      byline: "{name}, {date}",
+      hint: "Tenga en cuenta esta respuesta al decidir.",
+      link: "Ver el escalamiento completo",
+    });
+  });
+
+  it("words the banner in English with the label of the requirement", () => {
+    expect(en.review.detail.answerBanner).toEqual({
+      title: "Coordination answer",
+      byline: "{name}, {date}",
+      hint: "Take this answer into account when you decide.",
+      link: "See the full escalation",
+    });
+  });
+
+  it("uses the same label as the escalation section's answer", () => {
+    expect(es.review.detail.answerBanner.title).toBe(
+      es.review.escalation.section.fields.answer,
+    );
+    expect(en.review.detail.answerBanner.title).toBe(
+      en.review.escalation.section.fields.answer,
+    );
+  });
+
+  it.each(catalogs)("%s keeps the placeholders of the byline", (_l, m) => {
+    expect(m.review.detail.answerBanner.byline).toContain("{name}");
+    expect(m.review.detail.answerBanner.byline).toContain("{date}");
+  });
+
+  it("never words the banner with the informal address or the legacy voseo", () => {
+    const text = JSON.stringify(es.review.detail.answerBanner);
+
+    expect(text).not.toMatch(/\b(tu|tus|tienes|puedes|ten|vos|tené)\b/i);
+  });
+});
+
+describe("decision panel copy after a coordination answer (FE-4, RF-16 c)", () => {
+  it("words it in Spanish with usted and without sending the secretary to escalate", () => {
+    const text = es.review.detail.decisionPanel.descriptionAnswered;
+
+    expect(text).toBe(
+      "La coordinación ya respondió esta solicitud (vea la respuesta al inicio de esta página) y la decisión ahora es suya. Apruebe, devuelva para corrección o rechace la solicitud. Cada decisión le pide confirmarla.",
+    );
+    expect(text).not.toContain(es.review.escalation.dialog.trigger);
+    expect(text).not.toMatch(/escal/i);
+  });
+
+  it("words it in English without sending the secretary to escalate", () => {
+    const text = en.review.detail.decisionPanel.descriptionAnswered;
+
+    expect(text).toBe(
+      "Coordination has already answered this request (see the answer at the top of this page) and the decision is now yours. Approve, return for correction or reject the request. Each decision asks you to confirm it.",
+    );
+    expect(text).not.toMatch(/escalat/i);
+  });
+});
+
+describe("escalate dialog notice and history pointer messages (FE-5, FE-12, RF-16 c)", () => {
+  it("words the earlier-answer notice in Spanish with usted", () => {
+    expect(es.review.escalation.dialog.previousAnswer).toEqual({
+      title: "La coordinación ya respondió esta solicitud ({byline}):",
+      hint: "Si la escala de nuevo, vuelve a coordinación y no podrá decidir hasta que responda.",
+    });
+  });
+
+  it("words the earlier-answer notice in English", () => {
+    expect(en.review.escalation.dialog.previousAnswer).toEqual({
+      title: "Coordination already answered this request ({byline}):",
+      hint: "If you escalate it again, it goes back to coordination and you cannot decide until it answers.",
+    });
+  });
+
+  it("words the history pointer in Spanish, naming the escalations section", () => {
+    const history = es.review.detail.history;
+
+    expect(history.escalations).toBe(
+      "{count, plural, one {Esta solicitud tiene # escalamiento a coordinación.} other {Esta solicitud tiene # escalamientos a coordinación.}} Los detalles y las respuestas están en la sección «Escalamientos a coordinación».",
+    );
+    expect(history.escalations).toContain(
+      `«${es.review.escalation.section.title}»`,
+    );
+    expect(history.escalationsLink).toBe("Ir a los escalamientos");
+  });
+
+  it("words the history pointer in English, naming the escalations section", () => {
+    const history = en.review.detail.history;
+
+    expect(history.escalations).toBe(
+      "{count, plural, one {This request has # escalation to coordination.} other {This request has # escalations to coordination.}} The details and answers are in the “Escalations to coordination” section.",
+    );
+    expect(history.escalations).toContain(
+      `“${en.review.escalation.section.title}”`,
+    );
+    expect(history.escalationsLink).toBe("Go to the escalations");
+  });
+});
+
+// flow-experience S2 (RF-06 a, FE-1, FE-2): the order of the Pendientes queue
+// and its "Vence primero" mark. Staff screens address the secretary as
+// "usted"; the mark is a label with no verb.
+describe("queue order messages (FE-1, FE-2, RF-06 a)", () => {
+  it("words the Pendientes description in Spanish by the deadline, soonest first", () => {
+    expect(es.review.queue.description).toBe(
+      "Solicitudes pendientes de su facultad, ordenadas por vencimiento del plazo: primero la que vence antes.",
+    );
+  });
+
+  it("words the Pendientes description in English by the deadline, soonest first", () => {
+    expect(en.review.queue.description).toBe(
+      "Pending requests of your faculty, ordered by deadline: the one due first comes first.",
+    );
+  });
+
+  it.each(catalogs)(
+    "%s never describes the Pendientes order by presentation age",
+    (_l, m) => {
+      expect(m.review.queue.description).not.toMatch(
+        /antigua|reciente|oldest|newest|latest|earliest/i,
+      );
+    },
+  );
+
+  it("keeps the descriptions of the other two tabs as they were", () => {
+    expect(es.review.queue.coordination.description).toBe(
+      "Solicitudes escaladas a la coordinación de la carrera, de la más antigua a la más reciente.",
+    );
+    expect(en.review.queue.coordination.description).toBe(
+      "Requests escalated to the career coordination, oldest first.",
+    );
+    expect(es.review.queue.approved.description).toBe(
+      "Solicitudes aprobadas de su facultad, de la más reciente a la más antigua.",
+    );
+    expect(en.review.queue.approved.description).toBe(
+      "Approved requests from your faculty, newest first.",
+    );
+  });
+
+  it("words the first-due mark in both languages", () => {
+    expect(es.review.queue.firstDue).toBe("Vence primero");
+    expect(en.review.queue.firstDue).toBe("Due first");
+  });
+});
+
+// flow-experience S3 (RF-10 a, b; FE-10): the escalate dialog marks the note as
+// required. Staff screens address the secretary as "usted". The report dialog
+// (optional note) and the coordinator answer keep their own labels.
+describe("escalate dialog note messages (FE-10, RF-10 a, b)", () => {
+  it("words the required note and its example hint in Spanish with usted", () => {
+    expect(es.review.escalation.dialog.noteLabel).toBe(
+      "Nota para coordinación (obligatoria)",
+    );
+    expect(es.review.escalation.dialog.noteHint).toBe(
+      "Explique por qué escala la solicitud; por ejemplo, qué dato del documento no coincide o qué situación no prevé el reglamento. Solo la ve el personal.",
+    );
+  });
+
+  it("words the required note and its example hint in English", () => {
+    expect(en.review.escalation.dialog.noteLabel).toBe(
+      "Note for coordination (required)",
+    );
+    expect(en.review.escalation.dialog.noteHint).toBe(
+      "Explain why you are escalating the request; for example, which document detail does not match or which situation the regulation does not cover. Only staff can see it.",
+    );
+  });
+
+  it.each(catalogs)(
+    "%s keeps the staff-only statement and no informal address in the hint",
+    (_l, m) => {
+      expect(m.review.escalation.dialog.noteHint).toMatch(
+        /only staff|solo la ve el personal/i,
+      );
+      expect(m.review.escalation.dialog.noteHint).not.toMatch(
+        /\b(tu|tus|tienes|puedes|vos|tené|explica)\b/i,
+      );
+    },
+  );
+
+  it("leaves the labels of the other note fields as they were", () => {
+    expect(es.review.report.dialog.noteLabel).toBe("Nota (opcional)");
+    expect(en.review.report.dialog.noteLabel).toBe("Note (optional)");
+    expect(es.coordination.answer.dialog.noteLabel).toBe(
+      "Respuesta para la secretaría",
+    );
+    expect(en.coordination.answer.dialog.noteLabel).toBe(
+      "Answer for the secretary",
+    );
+  });
+});
+
+// flow-experience S8 (RF-10 a, b; FE-9, FE-10): the motive "otro" has its own
+// hint, because its note is the description of the reason. Staff screens speak
+// "usted".
+describe("escalate dialog hint for the motive otro (FE-9, FE-10)", () => {
+  it("words the hint in Spanish with usted", () => {
+    expect(es.review.escalation.dialog.noteHintOtro).toBe(
+      "Esta nota es la descripción del motivo: explique la situación que lo lleva a escalar la solicitud y por qué no corresponde a los otros dos motivos. Solo la ve el personal.",
+    );
+  });
+
+  it("words the hint in English", () => {
+    expect(en.review.escalation.dialog.noteHintOtro).toBe(
+      "This note is the description of the reason: explain the situation that leads you to escalate the request and why it fits neither of the other two reasons. Only staff can see it.",
+    );
+  });
+
+  it.each(catalogs)(
+    "%s keeps the staff-only statement and no informal address in the hint",
+    (_l, m) => {
+      expect(m.review.escalation.dialog.noteHintOtro).toMatch(
+        /only staff|solo la ve el personal/i,
+      );
+      expect(m.review.escalation.dialog.noteHintOtro).not.toMatch(
+        /\b(tu|tus|tienes|puedes|vos|tené|explica|describe)\b/i,
+      );
+    },
+  );
+
+  it("leaves the standard hint as it was", () => {
+    expect(es.review.escalation.dialog.noteHint).not.toBe(
+      es.review.escalation.dialog.noteHintOtro,
+    );
+    expect(en.review.escalation.dialog.noteHint).not.toBe(
+      en.review.escalation.dialog.noteHintOtro,
+    );
+  });
 });

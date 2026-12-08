@@ -50,3 +50,6 @@ docs/otros
 docs/utils
 # local
 .vercel
+
+# Engram session memory: local only, never versioned (public repository)
+.engram/

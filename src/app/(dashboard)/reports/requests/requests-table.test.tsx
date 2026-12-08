@@ -17,6 +17,7 @@ vi.mock("next/link", async () =>
 const COLUMNS = {
   student: "Student",
   cif: "CIF",
+  recurrences: "Recurrences",
   cause: "Cause",
   state: "State",
   absence: "Absence dates",
@@ -32,6 +33,7 @@ function row(
     id,
     student: `Student ${id}`,
     cif: `2021-00${id}`,
+    recurrences: 2,
     cause: "Medical",
     state: "Pending review",
     absence: "Mar 2, 2026 to Mar 4, 2026",
@@ -52,7 +54,7 @@ function show(rows: RequestsTableRow[]) {
 }
 
 describe("RequestsTable", () => {
-  it("names the table and heads the seven columns of CR-DET-1 in order", () => {
+  it("names the table and heads the eight columns of CR-DET-1 in order, Recurrences right after CIF", () => {
     show([row(1)]);
 
     const table = screen.getByRole("table", { name: "Justification requests" });
@@ -63,6 +65,7 @@ describe("RequestsTable", () => {
     ).toEqual([
       "Student",
       "CIF",
+      "Recurrences",
       "Cause",
       "State",
       "Absence dates",
@@ -71,7 +74,7 @@ describe("RequestsTable", () => {
     ]);
   });
 
-  it("lets headers and cells wrap so the seven columns fit without side scrolling", () => {
+  it("lets headers and cells wrap so the eight columns fit without side scrolling", () => {
     show([row(1)]);
 
     const table = screen.getByRole("table", { name: "Justification requests" });
@@ -95,6 +98,7 @@ describe("RequestsTable", () => {
     ).toEqual([
       "Luis Mora",
       "2021-002",
+      "2",
       "Other force majeure",
       "Pending review",
       "Mar 2, 2026 to Mar 4, 2026",
@@ -104,9 +108,27 @@ describe("RequestsTable", () => {
     expect(within(body[1]).getAllByRole("cell")[0]).toHaveTextContent(
       "Ana Lopez",
     );
-    expect(within(body[1]).getAllByRole("cell")[3]).toHaveTextContent(
+    expect(within(body[1]).getAllByRole("cell")[4]).toHaveTextContent(
       "Approved",
     );
+  });
+
+  it("Recurrences after CIF: each row of a student shows the same count in tabular digits", () => {
+    show([row(2, { recurrences: 2 }), row(1, { recurrences: 2 })]);
+
+    const body = screen.getAllByRole("row").slice(1);
+    const cells = body.map((line) => within(line).getAllByRole("cell")[2]);
+    expect(cells.map((cell) => cell.textContent)).toEqual(["2", "2"]);
+    for (const cell of cells) {
+      expect(cell.className).toContain("tabular-nums");
+    }
+  });
+
+  it("Explicit zero: a count of 0 is shown as 0, never blank", () => {
+    show([row(1, { recurrences: 0 })]);
+
+    const [, body] = screen.getAllByRole("row");
+    expect(within(body).getAllByRole("cell")[2].textContent).toBe("0");
   });
 
   it("holds all the classes of a request in one cell, one line each with teacher and period", () => {
@@ -121,14 +143,14 @@ describe("RequestsTable", () => {
     ]);
 
     const [, body] = screen.getAllByRole("row");
-    const cell = within(body).getAllByRole("cell")[6];
+    const cell = within(body).getAllByRole("cell")[7];
     const lines = within(cell).getAllByRole("listitem");
     expect(lines.map((line) => line.textContent)).toEqual([
       "Calculo I · Marta Ruiz · 2026-S1",
       "Fisica · Luis Mora · 2026-S1",
       "Calculo I · Marta Ruiz · 2026-S2",
     ]);
-    expect(within(body).getAllByRole("cell")).toHaveLength(7);
+    expect(within(body).getAllByRole("cell")).toHaveLength(8);
   });
 
   it("scrolls inside its own container instead of overflowing the page (360 px)", () => {

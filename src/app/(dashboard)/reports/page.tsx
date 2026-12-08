@@ -35,9 +35,7 @@ export default async function ReportsPage({
   const t = await getTranslations("reports");
   const actorId = Number(user.sub);
 
-  const header = (
-    <PageHeader title={t("title")} description={t("description")} />
-  );
+  const header = <PageHeader title={t("title")} hint={t("description")} />;
 
   const scope = await resolveReportScope(actorId, user.rol);
   if (scope.kind === "none") {
@@ -113,7 +111,7 @@ export default async function ReportsPage({
     <div className="flex flex-col gap-8">
       <PageHeader
         title={t("title")}
-        description={t("description")}
+        hint={t("description")}
         action={
           <Link
             href={requestsReportHref({

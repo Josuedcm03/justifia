@@ -4,6 +4,7 @@ import {
   Briefcase,
   ChartColumn,
   ClipboardCheck,
+  ClipboardList,
   FilePlus,
   FileSpreadsheet,
   GraduationCap,
@@ -12,6 +13,7 @@ import {
   ListChecks,
   type LucideIcon,
   Settings,
+  SlidersHorizontal,
   Users,
 } from "lucide-react";
 
@@ -21,7 +23,9 @@ import {
   canFileRequests,
   canImportCatalog,
   canManageCatalog,
+  canManageEnrollments,
   canManageOwnEnrollment,
+  canManageParameters,
   canReviewRequests,
   canViewReports,
 } from "@/lib/auth/permissions";
@@ -112,12 +116,30 @@ export const NAV_ITEMS = [
         visibleTo: canManageCatalog,
       },
       {
+        // Staff maintenance of the students' inscripciones (RF-12 a): its own
+        // predicate, not `canManageCatalog` (secretaria only, D8). The page
+        // writes an audited read when it renders, so it is never prefetched.
+        key: "catalogInscripciones",
+        href: "/catalog/inscripciones",
+        icon: ClipboardList,
+        visibleTo: canManageEnrollments,
+        prefetch: false,
+      },
+      {
         key: "catalogImport",
         href: "/catalog/import",
         icon: FileSpreadsheet,
         visibleTo: canImportCatalog,
       },
       { key: "users", href: "/users", icon: Users, visibleTo: canCreateUsers },
+      {
+        // Secretaria only (NP-6, BS-NAV-1): the last child, after Users. The
+        // page only reads, so it may be prefetched.
+        key: "parameters",
+        href: "/parameters",
+        icon: SlidersHorizontal,
+        visibleTo: canManageParameters,
+      },
     ],
   },
   { key: "settings", href: "/settings", icon: Settings },
@@ -128,8 +150,8 @@ export const NAV_ITEMS = [
 export const NAV_CONTEXT_ONLY = [{ key: "profile", href: "/profile" }] as const;
 
 // Entries that are not offered as dashboard shortcuts: the dashboard is where
-// the shortcuts live, and the settings route does not exist (D7 freezes the
-// sidebar entry, not a second dead link).
+// the shortcuts live, and the settings route only redirects to the profile (D7
+// freezes the sidebar entry, not a second link to the same place).
 const NOT_A_SHORTCUT: readonly string[] = ["dashboard", "settings"];
 
 export type NavTrail = {

@@ -15,6 +15,7 @@ import {
   listReportPeriods,
   type RankingSource,
 } from "@/lib/data/report-rankings";
+import { listReportRecurrence } from "@/lib/data/report-recurrence";
 import {
   buildReportWhere,
   type ReportFilters,
@@ -199,6 +200,11 @@ export async function listReportDocentes(
 
 export type ReportRequestView = ReportRequestRow & {
   classes: ReportClass[];
+  /**
+   * RN-14 recurrence count of the request's student over the whole filter
+   * (CR-REC-1): repeated on each of their rows, never summed. Never a student id.
+   */
+  recurrences: number;
 };
 
 export type ReportRequestsView = Omit<ReportRequestsPage, "rows"> & {
@@ -221,9 +227,25 @@ const DEGRADED: ReportRequestsView = {
 };
 
 /**
+ * The recurrence count of one listed request. A request the map does not hold
+ * entered the filter between the reads: throwing leaves the screen degraded and
+ * the export without a file, where a default would write a false zero.
+ */
+function recurrenceOf(
+  counts: ReadonlyMap<number, number>,
+  solicitudId: number,
+): number {
+  const found = counts.get(solicitudId);
+  if (found === undefined) throw new Error("recurrence_missing");
+  return found;
+}
+
+/**
  * The whole detail read (CR-8). All-or-nothing, like the dashboard: the count and
  * the page, then the classes of the page together with the filter options, inside
- * one `try`. Any failure is `degraded` with no partial data, never a thrown error.
+ * one `try`, together with the recurrence count of the WHOLE filter (CR-REC-1;
+ * skipped when nothing matches). Any failure, or a listed request missing from
+ * the recurrence map, is `degraded` with no partial data, never a thrown error.
  */
 export async function loadReportRequests(
   scope: ReportScope,
@@ -232,10 +254,13 @@ export async function loadReportRequests(
 ): Promise<ReportRequestsView> {
   try {
     const list = await listReportRequests(scope, filters, requestedPage);
-    const [classes, periods, docentes] = await Promise.all([
+    const [classes, periods, docentes, counts] = await Promise.all([
       listReportClasses(list.rows.map((row) => row.id)),
       listReportPeriods(scope),
       listReportDocentes(scope),
+      list.total === 0
+        ? new Map<number, number>()
+        : listReportRecurrence(scope, filters),
     ]);
     const byRequest = Map.groupBy(classes, (row) => row.solicitudId);
     return {
@@ -243,6 +268,7 @@ export async function loadReportRequests(
       rows: list.rows.map((row) => ({
         ...row,
         classes: byRequest.get(row.id) ?? [],
+        recurrences: recurrenceOf(counts, row.id),
       })),
       periods,
       docentes,
@@ -254,16 +280,26 @@ export async function loadReportRequests(
 }
 
 /**
- * Every request matching the filters with its classes, for the workbook: no
- * paging, and the classes of all of them in ONE batch. Unlike the detail it is
- * not fail-soft: a failed read throws and the route answers without a file.
+ * Every request matching the filters with its classes and its recurrence count,
+ * for the workbook: no paging, and the classes of all of them in ONE batch.
+ * Unlike the detail it is not fail-soft: a failed read, or a request missing
+ * from the recurrence map, throws and the route answers without a file.
  */
 export async function listReportExport(
   scope: ReportScope,
   filters: ReportFilters,
 ): Promise<ReportRequestView[]> {
   const rows = await requestsExportQuery(db, scope, filters);
-  const classes = await listReportClasses(rows.map((row) => row.id));
+  const [classes, counts] = await Promise.all([
+    listReportClasses(rows.map((row) => row.id)),
+    rows.length === 0
+      ? new Map<number, number>()
+      : listReportRecurrence(scope, filters),
+  ]);
   const byRequest = Map.groupBy(classes, (row) => row.solicitudId);
-  return rows.map((row) => ({ ...row, classes: byRequest.get(row.id) ?? [] }));
+  return rows.map((row) => ({
+    ...row,
+    classes: byRequest.get(row.id) ?? [],
+    recurrences: recurrenceOf(counts, row.id),
+  }));
 }

@@ -1,6 +1,7 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { cn } from "cn";
 
 import { buttonVariants } from "@/components/ui/button";
 
@@ -105,9 +106,20 @@ export function QueueLayout({
   );
 }
 
-export function QueueCard({ children }: { children: ReactNode }) {
+export function QueueCard({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <li className="border-border bg-card shadow-soft flex flex-col gap-3 rounded-xl border p-4">
+    <li
+      className={cn(
+        "border-border bg-card shadow-soft flex flex-col gap-3 rounded-xl border p-4",
+        className,
+      )}
+    >
       {children}
     </li>
   );

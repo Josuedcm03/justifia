@@ -91,6 +91,7 @@ function exported(id: number, overrides: Record<string, unknown> = {}) {
     fechaInicio: "2026-03-02",
     fechaFin: "2026-03-04",
     presentadaEn: new Date("2026-03-05T03:00:00Z"),
+    recurrences: 2,
     classes: [
       {
         solicitudId: id,
@@ -330,6 +331,19 @@ describe("GET /api/reports/justifications", () => {
       expect(auditMock).not.toHaveBeenCalled();
     });
 
+    it("Export fails on a failed read: a recurrence failure answers 500 with no workbook bytes and no audit row", async () => {
+      exportMock.mockRejectedValue(new Error("recurrence_missing"));
+
+      const res = await call();
+
+      expect(res.status).toBe(500);
+      expect(res.headers.get("Content-Type")).not.toBe(XLSX_TYPE);
+      expect(res.headers.get("Content-Disposition")).toBeNull();
+      expect(await res.json()).toEqual({ error: "export_failed" });
+      expect(buildSpy).not.toHaveBeenCalled();
+      expect(auditMock).not.toHaveBeenCalled();
+    });
+
     it("answers 500 and writes no row when the workbook cannot be built", async () => {
       buildSpy.mockRejectedValueOnce(new Error("no memory"));
 
@@ -364,6 +378,7 @@ describe("GET /api/reports/justifications", () => {
       expect((data.getRow(1).values as unknown[]).slice(1)).toEqual([
         "Student",
         "CIF",
+        "Recurrences",
         "Cause",
         "State",
         "Absence dates",
@@ -374,6 +389,7 @@ describe("GET /api/reports/justifications", () => {
       expect((data.getRow(2).values as unknown[]).slice(1)).toEqual([
         "Student 2",
         "2021-002",
+        2,
         "Medical",
         "Pending review",
         "2026-03-02 to 2026-03-04",
@@ -381,6 +397,26 @@ describe("GET /api/reports/justifications", () => {
         "2026-03-04",
         "Calculo I · Marta Ruiz · 2026-S1",
       ]);
+    });
+
+    it("Recurrences column: each row of a student holds the same number cell, and the total stays the row count", async () => {
+      cookieState.locale = "en";
+      exportMock.mockResolvedValue([
+        exported(3, { recurrences: 0 }),
+        exported(2, { recurrences: 2 }),
+        exported(1, { recurrences: 2 }),
+      ]);
+
+      const workbook = await workbookOf(await call());
+      const data = workbook.worksheets[0];
+      const cells = [2, 3, 4].map((at) => data.getRow(at).getCell(3));
+
+      expect(data.getRow(1).getCell(3).value).toBe("Recurrences");
+      expect(cells.map((cell) => cell.value)).toEqual([0, 2, 2]);
+      expect(cells.map((cell) => cell.type)).toEqual(
+        Array(3).fill(ExcelJS.ValueType.Number),
+      );
+      expect(summaryOf(workbook)["Total requests"]).toBe(3);
     });
 
     it("joins several classes of a request into its one cell", async () => {
@@ -409,7 +445,7 @@ describe("GET /api/reports/justifications", () => {
       const data = (await workbookOf(await call())).worksheets[0];
 
       expect(data.rowCount).toBe(2);
-      expect(data.getRow(2).getCell(7).value).toBe(
+      expect(data.getRow(2).getCell(8).value).toBe(
         "Calculo I · Marta Ruiz · 2026-S1\nFisica · Luis Pena · 2026-S2",
       );
     });
@@ -524,9 +560,9 @@ describe("GET /api/reports/justifications", () => {
         "Resumen",
       ]);
       expect(
-        (workbook.worksheets[0].getRow(1).values as unknown[]).slice(1, 4),
-      ).toEqual(["Estudiante", "CIF", "Causa"]);
-      expect(workbook.worksheets[0].getRow(2).getCell(3).value).toBe(
+        (workbook.worksheets[0].getRow(1).values as unknown[]).slice(1, 5),
+      ).toEqual(["Estudiante", "CIF", "Reincidencias", "Causa"]);
+      expect(workbook.worksheets[0].getRow(2).getCell(4).value).toBe(
         "Causa médica",
       );
       expect(summaryOf(workbook)["Total de solicitudes"]).toBe(2);

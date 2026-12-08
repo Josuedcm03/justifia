@@ -64,8 +64,9 @@ denied by URL and by direct call.
 
 The queue (Pendientes tab) MUST list only `pendiente` requests in scope,
 ordered by effective deadline ascending (soonest first). Presentation and clock
-start use Managua dates. The base remission deadline MUST be the second
-business day strictly after the clock start date (so a weekend or holiday
+start use Managua dates. The base remission deadline MUST be the N-th business day
+strictly after the clock start date, where N is the remission-days parameter in
+force (RN-08, RNF-14; default 2; with the default a weekend or holiday
 presentation counts from the next business day: presented Saturday, Monday is
 day 1 and Tuesday is the deadline); the request is due at the end of that day.
 The effective deadline MUST be the base deadline moved later by the number of
@@ -74,12 +75,19 @@ business days for one answered escalation MUST be the business days `d` with
 `E <= d < A`, where `E` is the Managua date of the escalation and `A` the
 Managua date of its answer; pauses of several escalations add up, and an
 escalation made before the current clock start (a resubmission restarts the
-clock) MUST NOT count. A request MUST be flagged "alert" when at most one
-business day remains to the effective deadline and flagged "overdue" when today
-is after it. Alert state MUST be computed on read, not stored. Business-day
-logic MUST be a pure function using a `NonWorkingDaysProvider` port. A request
-in `en_revision_coordinacion` MUST NOT appear in the queue and MUST NOT be
-flagged.
+clock) MUST NOT count. A request MUST be flagged "alert" when at most A business
+days remain to the effective deadline, where A is the alert-days parameter in force
+(RN-08, RNF-14; default 1), and flagged "overdue" when today is after it. Alert
+state MUST be computed on read, not stored. Business-day logic MUST be a pure
+function using a `NonWorkingDaysProvider` port whose dates are the `calendario`
+parameter, and it MUST receive the remission days and the alert days as inputs. The
+parameters in force at read time MUST apply to every `pendiente` request, including
+those presented before the change; the stored clock start (`PlazoInicioEn`) MUST NOT
+be recomputed. The queue MUST show a calendar coverage notice, as text, when the
+calendar holds no non-working date of the current Managua year, and MUST NOT show it
+otherwise; the rows MUST still be listed. A request in `en_revision_coordinacion`
+MUST NOT appear in the queue and MUST NOT be flagged.
+(Previously: the deadline was always the second business day and the alert always at one business day left, both code constants; the calendar was a code constant checked by a real-clock test.)
 
 #### Scenario: Ordering
 
@@ -87,7 +95,7 @@ flagged.
 - WHEN the queue is read
 - THEN the order is Mon, Tue, Wed (by the `COALESCE` value)
 
-#### Scenario: Alert and overdue boundaries (table-driven)
+#### Scenario: Alert and overdue boundaries (table-driven, defaults 2 and 1)
 
 | Presented (Managua) | Today | State |
 |---|---|---|
@@ -100,9 +108,56 @@ flagged.
 | Sat | Tue | alert (0 left, due today) |
 | Sat | Wed | overdue |
 
+- GIVEN no holidays, no escalation, remission days 2, alert days 1 and the row values
+- WHEN the queue is read
+- THEN the state is as shown
+
+#### Scenario: Remission days change the deadline (table-driven, alert days 1)
+
+| Remission days | Presented | Today | State |
+|---|---|---|---|
+| 3 | Mon | Mon | none (3 left, deadline Thu) |
+| 3 | Mon | Tue | none (2 left) |
+| 3 | Mon | Wed | alert (1 left) |
+| 3 | Mon | Thu | alert (0 left, due today) |
+| 3 | Mon | Fri | overdue |
+| 1 | Mon | Mon | alert (1 left, deadline Tue) |
+| 1 | Mon | Wed | overdue |
+
 - GIVEN no holidays, no escalation and the row values
 - WHEN the queue is read
 - THEN the state is as shown
+
+#### Scenario: Alert days change the alert (table-driven, remission days 2, presented Mon)
+
+| Alert days | Today | State |
+|---|---|---|
+| 0 | Tue | none (1 left) |
+| 0 | Wed | alert (0 left, due today) |
+| 2 | Mon | alert (2 left) |
+| 2 | Thu | overdue |
+
+- GIVEN no holidays and the row values
+- WHEN the queue is read
+- THEN the state is as shown
+
+#### Scenario: A parameter change applies to the next read
+
+- GIVEN a request presented Monday, remission days 2, and today Tuesday so the request is flagged alert
+- WHEN the maintainer saves remission days 3 and the queue is read again
+- THEN the same request is not flagged and its deadline is Thursday
+
+#### Scenario: A calendar change moves the deadline
+
+- GIVEN a request presented Monday with deadline Wednesday
+- WHEN Tuesday is added to the calendar and the queue is read
+- THEN the deadline is Thursday
+
+#### Scenario: Stored clock start is kept
+
+- GIVEN a request whose answered escalation stored `PlazoInicioEn` under the old calendar
+- WHEN a date is added to the calendar and the queue is read
+- THEN the stored `PlazoInicioEn` is unchanged and the deadline is computed from it with the new calendar
 
 #### Scenario: Holiday skipped
 
@@ -116,11 +171,23 @@ flagged.
 - WHEN its deadline is computed
 - THEN the clock start date is Sunday and the deadline is Tuesday
 
-#### Scenario: Calendar year not loaded
+#### Scenario: Calendar coverage notice
 
-- GIVEN the constant calendar has no entries for the current year
-- WHEN the calendar test suite runs
-- THEN a test fails, so a stale calendar is detected
+- GIVEN the calendar holds no non-working date of the current Managua year, and one pendiente request
+- WHEN the queue is read
+- THEN the coverage notice is shown as text and the request is still listed with its state
+
+#### Scenario: No notice when the year is covered
+
+- GIVEN the calendar holds at least one date of the current Managua year
+- WHEN the queue is read
+- THEN no coverage notice is shown
+
+#### Scenario: The detail uses the same parameters
+
+- GIVEN remission days 3 and the detail of a request presented Monday, opened on Wednesday
+- WHEN the staff detail renders its deadline state
+- THEN it shows the same deadline as the queue (Thursday) and the alert state of the queue
 
 #### Scenario: Decided or escalated requests leave the queue
 
@@ -136,7 +203,7 @@ flagged.
 | Mon | Tue | Tue (same day) | Wed (0 paused) |
 | Mon | Tue | next Mon | next Tue (base Wed; paused Tue to Fri = 4, weekend skipped; +4 = Thu, Fri, Mon, Tue) |
 
-- GIVEN no holidays and an answered escalation with the row values
+- GIVEN no holidays, remission days 2 and an answered escalation with the row values
 - WHEN the request is back in the queue
 - THEN its effective deadline is as shown
 
@@ -163,7 +230,6 @@ flagged.
 - GIVEN request A presented Mon with a paused business day of 3 and request B presented Tue with none
 - WHEN the queue is read
 - THEN B precedes A
-
 ### Requirement: Staff detail with history (RF-06, RF-08 b, RN-16)
 
 A secretary in scope MUST be able to open a request detail showing: cause,
@@ -577,29 +643,37 @@ roles, or in the queue. Showing it MUST add no audit row beyond the existing
 
 ### Requirement: Extracted data section on the staff detail (RF-11 a, RF-11 b, RN-02, RNF-01)
 
-In addition to the content of "Staff detail with history", the staff detail
-MUST show a "Datos extraídos" / "Extracted data" section, after the documents
+Spec id MD-26. In addition to the content of "Staff detail with history", the staff detail
+MUST show a "Datos leídos del documento" / "Extracted data" section, after the documents
 section, with one entry per current (non-retired) student document. When the
 request has no such document and the read succeeded, the section MUST be
 omitted. The section MUST be visible only to the roles that may open the staff
 detail, under the same scope rules, and the access decision MUST live in
 `src/lib/auth/permissions.ts`. It MUST NOT be shown to students, to other
-roles or in the queue, and the student view MUST NOT receive extracted data.
-For a `completada` document the entry MUST show, with text labels: the name
-found in the document, the issuer, the issue date and the rest period. The rest
+roles or in the queue, and the student view MUST NOT receive extracted data or
+manual data. For a document whose effective state is `completada` (its
+extraction is `completada`, or at least one manual value exists, see
+`document-extraction` MD-21) the entry MUST show, with text labels: the name
+found in the document, the issuer, the issue date and the rest period, each with
+its effective value. A datum whose value is manual MUST carry the text mark
+«Ingresado manualmente» / "Entered manually" (RF-14 a, RN-24), never by color
+alone; an extracted value carries no mark. The entry MUST also show the
+registered document type and the firma and sello marks, each with its state
+(`Sin registrar` included). The rest
 period MUST show from and to dates with the number of days, a single date with
 the number of days when both dates are the same day, or only the number of days
 when the document gave no dates. A field without value MUST show the muted text
 "no reconocido" and no value (RF-11 b). Dates are calendar dates shown without
 time-zone shift. The name MUST be labelled as read from the document, MUST NOT
 replace or alter the snapshot name of the request (RN-02) and MUST NOT be
-compared with it.
+compared with it, whether it is extracted or manual.
+(Previously: only extracted values, no manual mark, no document type or marks.)
 
 #### Scenario: Full data shown
 
 - GIVEN a `completada` document with name, issuer, issue date and rest 2026-07-20 to 2026-07-24 (5 days)
 - WHEN an in-scope secretary opens the detail
-- THEN the four fields show those values, with the days next to the period
+- THEN the four fields show those values, with the days next to the period, and none carries the manual mark
 
 #### Scenario: Unrecognized field
 
@@ -619,55 +693,111 @@ compared with it.
 - WHEN the secretary opens the detail
 - THEN the student section shows "Y" and the extracted section shows "X" as read from the document
 
+#### Scenario: Manual name does not touch the snapshot
+
+- GIVEN a manual name "Z" and snapshot name "Y"
+- WHEN the secretary opens the detail
+- THEN the student section shows "Y", the data section shows "Z" with the manual mark, and no comparison is shown
+
 #### Scenario: Not for students or other roles
 
 - GIVEN a request with a `completada` document
 - WHEN its owner opens `/requests/[id]`, or a user whose role may not review requests (for example `coordinacion`) requests the staff detail
 - THEN no extracted data is shown or returned
 
+#### Scenario: RF-14 (a) each datum is marked manual (hoja step a)
+
+- GIVEN a request where the secretary registered name, issuer, issue date and rest period of a document
+- WHEN the detail is shown
+- THEN each of the four data reads «Ingresado manualmente» next to its value
+
+#### Scenario: Manual value prevails and is marked
+
+- GIVEN extracted issuer "A", manual issuer "B" and extracted issue date
+- WHEN the secretary opens the detail
+- THEN the issuer reads "B" with the manual mark, the issue date reads the extracted value with no mark, and "A" appears only as the extracted reference in the form
+
+#### Scenario: Clearing removes the mark
+
+- GIVEN a manual issuer that the secretary cleared, over an extracted issuer "A"
+- WHEN the detail is shown
+- THEN the issuer reads "A" with no manual mark
+
+#### Scenario: Registered values on a failed extraction
+
+- GIVEN a `fallida` row and a manual issue date
+- WHEN the secretary opens the detail
+- THEN the entry shows the issue date with the manual mark and the other three data as "no reconocido", not the "unavailable" state
+
+#### Scenario: RF-14 (d) type and marks are shown (hoja steps b, d)
+
+- GIVEN a document registered with type `constancia_medica`, firma `Sí` and sello `Sin registrar`
+- WHEN the secretary opens the detail
+- THEN the entry shows the type "Constancia médica", firma "Sí" and sello "Sin registrar"
+
 ### Requirement: Extraction states on the staff detail (RF-11)
 
-A document without a `completada` row MUST show a state instead of values,
+Spec id MD-27. A document without effective `completada` data MUST show a state instead of values,
 with text and never color alone. The state MUST be decided in this order, the
-first match winning: completed data; a request that is not `pendiente`, which
+first match winning: completed data (extraction `completada` or at least one
+manual value among the four data, `document-extraction` MD-21); a request that
+is not `pendiente`, which
 shows "unavailable"; a `fallida` row, which shows "unavailable"; extraction not
 configured; and otherwise "extracting". While the request is `pendiente`, a
 `pendiente` or `procesando` row, or a missing row for an eligible document,
 MUST therefore show an "extracting" state, with no polling. The "unavailable"
-state MUST tell staff to review the document themselves, with no retry, edit or
-other action. A document without `completada` data in a request that is not
+state MUST tell staff to review the document themselves, with no retry and no
+extraction control; while the request is `pendiente` its only action is the
+manual data form (MD-23), and the same holds for the "extracting" state. A
+document without effective `completada` data in a request that is not
 `pendiente` MUST never show extracting. A `no_aplica` document is not listed.
 When extraction is not configured, the section MUST show once, at its top and
 in place of the extracting state, the message «Hace falta configurar el
 servicio de extracción. Contacte al administrador del sistema.» (`en`
 equivalent), which MUST NOT name the environment variable, the address or the
-key; documents waiting for the setting are not listed one by one. Completed
-data and `fallida` entries MUST still show when extraction is not configured.
+key. While the request is `pendiente`, each current document waiting for the
+setting MUST still be listed as an entry that carries its manual data form (RF-14
+c) and no per-document state text; once the request is not `pendiente` such
+documents are not listed. Completed data and `fallida` entries MUST still show
+when extraction is not configured.
+(Previously: "unavailable" offered no edit or other action, and documents waiting for the setting were not listed one by one.)
 
 #### Scenario: Extracting
 
 - GIVEN a `pendiente` request whose document row is `procesando` (or not yet created)
 - WHEN the secretary opens the detail
-- THEN the entry reads "extracting" and offers no action
+- THEN the entry reads "extracting", offers no retry or extraction control and offers the manual data form
 
 #### Scenario: Permanently failed
 
 - GIVEN a `fallida` row
 - WHEN the secretary opens the detail
-- THEN the entry reads "unavailable, review the document" and has no retry or edit control
+- THEN the entry reads "unavailable, review the document" with no retry control and with the manual data form while the request is `pendiente`
 
 #### Scenario: Not configured
 
-- GIVEN extraction is not configured and two documents waiting
+- GIVEN extraction is not configured and two documents waiting in a `pendiente` request
 - WHEN the secretary opens the detail
-- THEN the configuration message appears once and no extracting state is shown
+- THEN the configuration message appears once, no extracting state is shown, and each of the two documents is listed with its manual data form
 - AND the message does not contain the variable name
+
+#### Scenario: Not configured and not pendiente
+
+- GIVEN extraction is not configured and an `aprobada` request whose document has no manual data
+- WHEN the secretary opens the detail
+- THEN the configuration message appears once and the waiting document is not listed
 
 #### Scenario: Decided request never extracting
 
 - GIVEN an `aprobada` request with a document row still `pendiente`
 - WHEN the secretary opens the detail
 - THEN the entry reads "unavailable", not "extracting"
+
+#### Scenario: Manual data comes first in the order
+
+- GIVEN an `aprobada` request whose document row is `fallida` and which has a manual issuer
+- WHEN the secretary opens the detail
+- THEN the entry shows the manual issuer and not "unavailable"
 
 ### Requirement: Extracted data is fail-soft and adds no audit row (RF-11, RNF-06)
 
@@ -710,7 +840,7 @@ keys.
 in scope (facultad of the student's current career) in that state, never a
 `borrador`, and each row MUST link to the staff detail. En coordinacion MUST be
 ordered by escalation time ascending (oldest first) and show the reason label
-(either motive, E18) and the notification status, without a horizontal scroll at
+(any of the three motives, E18, FE-9) and the notification status, without a horizontal scroll at
 a desktop width of 1280 px (the deadline pause shown under the escalation time,
 the career under the student) and as cards at 360 px; Aprobadas MUST be
 ordered by approval time
@@ -753,10 +883,10 @@ rules in `audit-log`. All tab texts MUST exist in both locales.
 
 ### Requirement: Escalation controls and history on the staff detail (RF-10, RN-15, RNF-12)
 
-The staff detail of a `pendiente` request MUST offer, beside the decision
-actions, an "Escalate to coordination" action with a required motive
-("Sospecha sobre un documento" or "Caso especial (fuera de las causas del
-reglamento)", no default preselected, E18), a required note and a
+Spec id FE-6. The staff detail of a `pendiente` request MUST offer, beside the
+decision actions, an "Escalate to coordination" action with a required motive
+("Sospecha sobre un documento", "Caso especial (fuera de las causas del
+reglamento)" or "Otro", no default preselected, E18), a required note and a
 confirmation dialog (see `coordination-escalation`). The staff detail of any
 request that has escalation records MUST show their history: reason label,
 note, author and time of each, and for an answered escalation the answer, the
@@ -769,12 +899,19 @@ that names the career and asks to have the administrator create the
 coordination account; the server refuses the same way (see
 `coordination-escalation`). Staff detail reads MUST add no audit row beyond
 the existing `solicitud.consultada`.
+(Previously: the motive list had two options, "Sospecha sobre un documento" and "Caso especial (fuera de las causas del reglamento)".)
 
 #### Scenario: Escalate offered when pendiente
 
 - GIVEN a `pendiente` request in scope
 - WHEN the secretary opens its detail
 - THEN the escalate action is offered beside approve, reject and return
+
+#### Scenario: Three motives offered, none preselected (E18)
+
+- GIVEN the escalate dialog of a `pendiente` request
+- WHEN it is opened
+- THEN the motives "Sospecha sobre un documento", "Caso especial (fuera de las causas del reglamento)" and "Otro" are offered and none is selected
 
 #### Scenario: Motive is required in the dialog (E18)
 
@@ -872,7 +1009,8 @@ the same keys.
 
 ### Requirement: Signals section and suggested verdict on the staff detail (RF-05 a, RF-05 d, RN-15, RNF-01)
 
-Slice S1 (RN-07, RN-09, RN-10, RN-14), S2 adds the RN-26 entry. In addition to
+Spec id MD-28. Slice S1 (RN-07, RN-09, RN-10, RN-14), S2 adds the RN-26 entry; the
+manual-document-data change adds the entries RN-11, RN-12 and RN-13. In addition to
 the content of "Staff detail with history", the staff detail of any presented
 request (never a `borrador`) MUST show a "Señales de validación" / "Validation
 signals" section, after the "Extracted data" section, with: the suggested
@@ -883,24 +1021,31 @@ the signals that are `not_evaluable` listed apart from the verdict, each with
 its reason as text. A `not_applicable` entry MUST read "No aplica" (`es`), MUST
 show no evidence, MUST carry a muted explanation line "La causa declarada
 no incluye reposo." (`es`), and MUST NOT be listed apart with the
-`not_evaluable` ones. The five entries MUST keep the fixed order RN-07, RN-09,
-RN-10, RN-14, RN-26. The RN-26 entry, when `present`, MUST show the number of
+`not_evaluable` ones. The eight entries MUST keep the fixed order RN-07, RN-09,
+RN-10, RN-11, RN-12, RN-13, RN-14, RN-26. The `es` names of the three new
+entries MUST be «Firma ausente», «Sello ausente» and «Formato no corresponde a
+la causa». A `present` entry of RN-11, RN-12 or RN-13 MAY identify the documents
+that raise it by the same label the documents section already uses, and nothing
+else; a `not_evaluable` entry with `not_registered` MUST state as text that the
+secretary has not registered that datum of the document. The RN-26 entry, when
+`present`, MUST show the number of
 each matching earlier request inside the secretary's scope as a link to its
 staff detail, and nothing else about it. The section MUST be visible only to the
 roles that may open the staff detail, under the same scope rules, MUST NOT be
 shown in the queue or in any tab, and MUST be shown in every state of the
 request, including decided ones. The section MUST offer no action and MUST NOT
 alter the decision controls.
+(Previously: five entries RN-07, RN-09, RN-10, RN-14, RN-26.)
 
 #### Scenario: Section content
 
-- GIVEN a `pendiente` request with RN-07 `present`, RN-09 `absent` and RN-10 `not_evaluable` with `extraction_pending`
+- GIVEN a `pendiente` request with RN-07 `present`, RN-09 `absent`, RN-10 `not_evaluable` with `extraction_pending` and the other signals `absent`
 - WHEN an in-scope secretary opens its detail
-- THEN the section shows the verdict "review carefully", the three outcomes in words, and RN-10 listed apart with its reason
+- THEN the section shows the verdict "review carefully", the eight outcomes in words, and RN-10 listed apart with its reason
 
 #### Scenario: Not applicable entries
 
-- GIVEN a `fuerza_mayor` request whose extraction has rest ending before the issue date, and RN-07, RN-14, RN-26 `absent`
+- GIVEN a `fuerza_mayor` request whose extraction has rest ending before the issue date, and RN-07, RN-11, RN-12, RN-13, RN-14, RN-26 `absent`
 - WHEN an in-scope secretary opens its detail
 - THEN RN-09 and RN-10 read "No aplica" with the muted line "La causa declarada no incluye reposo." and no evidence, "fechas incoherentes" is not shown, and the verdict reads "Sin alertas"
 - AND neither entry appears among the signals listed apart as not evaluated
@@ -946,6 +1091,24 @@ alter the decision controls.
 - GIVEN a request with signals
 - WHEN its owner opens `/requests/[id]`, or a `coordinacion` of another career, a `docente` or an `administrador` requests the staff detail
 - THEN no signal data is shown or returned
+
+#### Scenario: The three manual signals in their names and order
+
+- GIVEN any presented request
+- WHEN the secretary opens the detail in `es`
+- THEN the entries after RN-10 read «Firma ausente», «Sello ausente» and «Formato no corresponde a la causa», in that order, before the recurrence entry
+
+#### Scenario: Not registered is listed apart with its reason
+
+- GIVEN a `medica` request with RN-07, RN-09, RN-10, RN-14 and RN-26 `absent` and a document whose firma, sello and type are not registered
+- WHEN the secretary opens the detail
+- THEN the verdict reads "No concluyente", and RN-11, RN-12 and RN-13 are listed apart, each stating as text that the datum is not registered
+
+#### Scenario: RF-14 (d) the registered type is contrasted with the cause (hoja step d)
+
+- GIVEN an `actividad_representativa` request and a secretary who registers type `constancia_medica` for its document
+- WHEN the detail is shown after the save
+- THEN the entry «Formato no corresponde a la causa» reads `present` and the verdict reads "Revisar con cuidado"
 
 ### Requirement: Signals are fail-soft and add no audit row (RF-05, RNF-06)
 
@@ -1000,3 +1163,359 @@ The `es` text MUST be in neutral professional Spanish with no voseo.
 - GIVEN the `not_applicable` label and its explanation line
 - WHEN the `es` locale is read
 - THEN they read "No aplica" and "La causa declarada no incluye reposo.", with no voseo, and `en` holds an English text for each
+
+### Requirement: MD-23 Manual data form per document on the staff detail (RF-14 a, b, c, d)
+
+Thesis: RF-14 «(a) La secretaría registra o corrige el nombre del estudiante, el
+emisor, la fecha de emisión y el período de reposo… (b) La secretaría marca la
+presencia de firma y de sello. (c) Sin datos extraídos por OCR, la solicitud se
+resuelve con los datos registrados. (d) La secretaría registra el tipo de
+documento presentado…» On the staff detail of a request in `pendiente`, an
+in-scope secretary MUST be offered, in the "Datos leídos del documento" section, one manual
+data form per current (non-retired) student document, with: the four data (name,
+issuer, issue date, and the rest period as from and to dates, with no days
+input: the days are derived), the document type (`Constancia médica`, `Constancia institucional`,
+`Otro`, or not registered) and the firma and the sello (`Sí`, `No`,
+`Sin registrar`). The form MUST be prefilled only with manual values, marks and
+type already registered: an extracted value is shown beside the field as a
+reference and MUST NOT be prefilled as if it were manual. The form MUST be
+offered in every extraction state of the document (completed data, extracting,
+unavailable) and also when extraction is not configured (RF-14 c). One save
+MUST store the whole form of one document (see `manual-document-data`). A refusal
+MUST show a readable error on each invalid field and keep what was typed. Saving
+MUST NOT ask for a confirmation dialog, because it is reversible: a value can be
+corrected or cleared. The form MUST NOT be offered when the request is not
+`pendiente`, to students, to other roles, to out-of-scope secretaries, or in the
+queue or any tab. When the extracted-data read is degraded the section MUST show
+the degraded notice and no form.
+
+#### Scenario: One form per current document
+
+- GIVEN a `pendiente` request with two current student documents, one retired document and a staff-uploaded special format
+- WHEN the in-scope secretary opens the detail
+- THEN two forms are offered, one per current student document, and none for the other two
+
+#### Scenario: RF-14 (c) form with extraction not configured (hoja step c)
+
+- GIVEN extraction is not configured and a `pendiente` request with one current document
+- WHEN the in-scope secretary opens the detail
+- THEN the configuration message appears once at the top of the section and the document's form is offered
+
+#### Scenario: Form in every extraction state (table-driven)
+
+| Extraction of the document | Entry state text | Form |
+|---|---|---|
+| `completada` | the four data | offered |
+| `pendiente` or `procesando`, or no row | extracting | offered |
+| `fallida` | unavailable, review the document | offered |
+| not configured | none (message once at the top) | offered |
+
+- GIVEN a `pendiente` request with a document in the row
+- WHEN the in-scope secretary opens the detail
+- THEN the entry and the form are as shown
+
+#### Scenario: Prefill only manual values
+
+- GIVEN a document with extracted issuer "A" and no manual issuer
+- WHEN the form is shown
+- THEN "A" appears as the extracted reference and the issuer field is empty, so saving without typing leaves the issuer without a manual value
+
+#### Scenario: Form not offered outside pendiente (table-driven)
+
+| Request state or caller | Form |
+|---|---|
+| `aprobada`, `rechazada`, `devuelta`, `en_revision_coordinacion` | not offered, the values are shown read-only |
+| the owner student, a `coordinacion`, a `docente`, an `administrador` | not offered, no manual data shown |
+
+- GIVEN a request and the viewer in the row
+- WHEN the viewer requests the staff detail, where the role may open it
+- THEN the form is as shown
+
+#### Scenario: Refusal keeps the input
+
+- GIVEN a form with a valid issuer and a rest period whose from date is after its to date
+- WHEN the secretary saves it
+- THEN a readable error is shown on the rest period, the typed values are kept and nothing is stored
+
+#### Scenario: Saved values are shown after the save
+
+- GIVEN a valid form
+- WHEN the secretary saves it
+- THEN the detail of the same request shows the saved values, each datum as manual, and the signals computed from them
+
+#### Scenario: Degraded read shows no form
+
+- GIVEN the extracted-data read throws
+- WHEN the secretary opens the detail
+- THEN the section shows the degraded notice and no form, and the rest of the detail renders
+
+### Requirement: MD-24 The save follows the review structure rule (SR-11)
+
+The manual data action MUST end in a redirect to the same route, the staff
+detail of the request (`/review/[id]`), so that the page is rendered once with
+the new data. No module of the review directory MUST call `revalidatePath`,
+`revalidateTag`, `updateTag`, `router.refresh` or `refresh()`, and the existing
+structure test (`review/structure.test.ts`, SR-11 guard 4) MUST stay green with
+the new files included in its scan. The detail MUST NOT be prefetched by the form
+or by any link it adds (the existing prefetch guard keeps holding).
+
+#### Scenario: No revalidation in the review directory
+
+- GIVEN the review modules after this change, including the manual data action and form
+- WHEN the structure test scans them
+- THEN no `revalidatePath`, `revalidateTag`, `updateTag`, `router.refresh` or `refresh()` appears
+
+#### Scenario: The action redirects to the same route
+
+- GIVEN a successful save
+- WHEN the action ends
+- THEN it redirects to the staff detail of the same request, and a refused save returns its errors to the same form
+
+#### Scenario: One open per render
+
+- GIVEN a save followed by the redirect
+- WHEN the audit log is read
+- THEN the redirected render wrote one `solicitud.consultada` row and the save one `documento.datos_registrados` row
+
+### Requirement: MD-25 Manual data UI i18n (RNF-12)
+
+All texts of the manual data form and marks MUST exist in both `i18n/es.json` and
+`i18n/en.json` with the same keys: field labels, the type names, the three mark
+states, the "ingresado manualmente" mark, the extracted-reference caption, the
+save action, every field error and the signal names and the `not_registered`
+reason of RN-11, RN-12 and RN-13. The `es` text MUST be in neutral professional
+Spanish with no voseo. The mark MUST read «Ingresado manualmente» in `es` and
+"Entered manually" in `en`; the marks read `Sí`, `No`, `Sin registrar` in `es`
+and "Yes", "No", "Not registered" in `en`; the types read «Constancia médica»,
+«Constancia institucional», «Otro» in `es` and "Medical certificate",
+"Institutional certificate", "Other" in `en`. State and mark MUST be conveyed as
+text, never by color alone.
+
+#### Scenario: Translation keys present
+
+- GIVEN the manual data keys
+- WHEN `es.json` and `en.json` are compared
+- THEN both contain the same keys
+
+#### Scenario: Wording
+
+- GIVEN the mark, the three mark states and the three types
+- WHEN each locale is read
+- THEN they read as stated, with no voseo in `es`
+
+### Requirement: FE-1 The queue states how it is ordered (RF-06 a; RN-08; RNF-10, RNF-12)
+
+The description of the Pendientes tab MUST state that the requests are ordered
+by the deadline of their remission to the teacher, soonest first. It MUST NOT
+describe the order by presentation age (the earlier wording "de la más antigua a
+la más reciente" is replaced), because a resubmitted request, or one that spent
+time in coordination, is ordered by its effective deadline. The description MUST
+exist in `es` and `en`. The order itself is the one of "Queue ordering and RN-08
+alert" and does not change. The descriptions of the other two tabs do not
+change.
+
+#### Scenario: Description names the deadline (4.9 RF-06 a)
+
+- GIVEN an in-scope secretary
+- WHEN they open `/review` on Pendientes, in `es` and in `en`
+- THEN the description says that requests are ordered by remission deadline, soonest first
+- AND it contains no wording about the oldest or the newest presentation
+
+#### Scenario: Other tabs keep their descriptions
+
+- GIVEN the En coordinacion and Aprobadas tabs
+- WHEN each is opened
+- THEN its description is the one it had before this change
+
+#### Scenario: Translation keys present
+
+- GIVEN the Pendientes description keys
+- WHEN `es.json` and `en.json` are compared
+- THEN both contain the same keys
+
+### Requirement: FE-2 The first request of the queue is marked "Vence primero" (RF-06 a, b; RN-08; RNF-10)
+
+The Pendientes tab MUST mark the first request of the queue with the text mark
+"Vence primero" (`en`: "Due first"), in the desktop table and in the cards shown
+at 360 px. Exactly one request carries the mark, and none when the queue is
+empty. The first request is the one the queue lists first: effective deadline
+ascending, then request id ascending when deadlines are equal. The mark follows
+the position in the whole queue of the caller's scope, not in a narrowed list:
+when the search of the tab hides the first request, no visible row carries the
+mark. The mark MUST be text, never color alone, and MUST be part of the row's
+accessible name. It MUST be computed on read, MUST NOT change the order, the
+alert or the overdue marks, and MUST add no audit row beyond the existing
+`solicitud.cola.consultada`. Other tabs MUST NOT show it.
+
+#### Scenario: Only the first row carries the mark (4.9 RF-06 a)
+
+- GIVEN three `pendiente` requests with effective deadlines Wednesday, Thursday and Friday
+- WHEN the secretary opens Pendientes
+- THEN the Wednesday request is row 1 and carries "Vence primero", and the other two carry no mark
+
+#### Scenario: Equal deadlines (4.9 RF-06 a, b)
+
+- GIVEN two `vencida` requests with the same effective deadline, ids 4 and 7
+- WHEN the secretary opens Pendientes
+- THEN both show the overdue state, id 4 is row 1 and alone carries "Vence primero"
+
+#### Scenario: The mark follows the effective deadline
+
+- GIVEN request A presented Monday with 3 paused business days and request B presented Tuesday with none
+- WHEN the queue is read
+- THEN B is row 1 and carries the mark, and A does not
+
+#### Scenario: Search hides the first request
+
+- GIVEN the first request of the queue does not match the search term
+- WHEN the secretary searches on Pendientes
+- THEN no visible row carries "Vence primero"
+- AND with a term that matches the first request, it carries the mark
+
+#### Scenario: Empty queue and other tabs
+
+- GIVEN no `pendiente` request in scope, and separately requests in En coordinacion and Aprobadas
+- WHEN each tab is opened
+- THEN no mark is shown on any of them
+
+#### Scenario: Mark in both layouts
+
+- GIVEN a queue with several requests
+- WHEN it renders as a table at 1280 px and as cards at 360 px
+- THEN row 1 carries the mark in both and the page has no horizontal scroll at either width
+
+#### Scenario: Mark adds no audit row
+
+- GIVEN a secretary opening Pendientes once
+- WHEN the audit log is read
+- THEN one `solicitud.cola.consultada` row exists and no other row
+
+### Requirement: FE-3 Coordination answer banner at the top of the staff detail (RF-16 c, RF-10 a; RN-16, RN-20, RN-08; RNF-10)
+
+When the staff detail shows a request in `pendiente` whose most recent
+escalation record (an escalation motive, never a notice) has been answered, the
+detail MUST show a banner above every other section of the detail, including the
+escalations section and the decision panel. The banner MUST carry the text label
+"Respuesta de coordinación" (`en`: "Coordination answer"), the answer text in
+full (up to 1000 characters, never truncated), the name of the answering user
+and the date and time of the answer in America/Managua. The banner MUST NOT be
+shown in any other case: a `pendiente` request with no escalation, a request in
+`en_revision_coordinacion` (its open escalation is shown instead), a request in
+`aprobada`, `rechazada` or `devuelta`, or a notice. The banner MUST be text,
+never color alone, MUST offer no action, and MUST be visible only to the roles
+that may open the staff detail, under the same scope rules. It MUST NOT be shown
+to students, in the queue or in any tab. It MUST add no audit row beyond the
+existing `solicitud.consultada`. Its texts MUST exist in `es` and `en`.
+
+#### Scenario: Banner shows the answer, its author and date (4.9 RF-16 c)
+
+- GIVEN a request returned to `pendiente` by the answer "Verified with the teacher; the document is valid." of coordinator C at 2026-11-09 10:15 Managua
+- WHEN the in-scope secretary opens its detail
+- THEN a banner labelled "Respuesta de coordinación" shows that text, the name of C and that date and time
+
+#### Scenario: Banner comes first (4.9 RF-16 c)
+
+- GIVEN the same request
+- WHEN the detail renders
+- THEN the banner precedes the cause and dates section, the escalations section and the decision panel in document order
+
+#### Scenario: Long answer in full (4.9 RF-16 a)
+
+- GIVEN an answer of exactly 1000 characters
+- WHEN the secretary opens the detail
+- THEN the banner shows all 1000 characters
+
+#### Scenario: When the banner appears (table-driven)
+
+| Request state | Escalation records | Banner |
+|---|---|---|
+| `pendiente` | most recent answered | shown |
+| `pendiente` | none | not shown |
+| `en_revision_coordinacion` | most recent open | not shown |
+| `aprobada`, `rechazada`, `devuelta` | an answered one | not shown |
+
+- GIVEN a request in the row, opened by an in-scope secretary
+- WHEN the detail renders
+- THEN the banner is as shown
+
+#### Scenario: Latest answer wins
+
+- GIVEN a request with two answered escalations
+- WHEN the secretary opens the detail
+- THEN the banner quotes the answer of the later one
+
+#### Scenario: Not for other viewers
+
+- GIVEN a request with the banner condition
+- WHEN its owner opens `/requests/[id]`, a secretary of another facultad requests the detail, or the queue is read
+- THEN no answer text appears, the secretary of another facultad gets the nonexistent-id outcome, and the queue rows carry no answer
+
+#### Scenario: Banner adds no audit row
+
+- GIVEN a request with the banner condition
+- WHEN the secretary opens the detail once
+- THEN exactly one `solicitud.consultada` row is written and no other
+
+### Requirement: FE-4 Decision panel copy follows the coordination answer (RF-16 c; RN-20; RNF-10)
+
+When the banner condition of FE-3 holds, the description of the decision panel
+MUST state that the coordination has already answered and that the decision is
+now the secretary's to take. It MUST NOT tell the secretary to use "Escalar a
+coordinación" as the way to obtain the coordination's opinion. In every other
+case on a `pendiente` request the description MUST remain the existing copy. The
+decision actions, their dialogs and their confirmations MUST NOT change. Both
+texts MUST exist in `es` and `en`.
+
+#### Scenario: Copy after an answer (4.9 RF-16 c)
+
+- GIVEN a request returned to `pendiente` by a coordination answer
+- WHEN the secretary opens the detail
+- THEN the decision panel says the coordination already answered and the decision is the secretary's
+- AND it does not tell the secretary to use "Escalar a coordinación" to ask for an opinion
+
+#### Scenario: Copy without an answer
+
+- GIVEN a `pendiente` request that was never escalated
+- WHEN the secretary opens the detail
+- THEN the decision panel carries the existing copy, which mentions "Escalar a coordinación"
+
+#### Scenario: Decisions unchanged
+
+- GIVEN a request with the banner condition
+- WHEN the secretary opens the detail
+- THEN approve, reject, return and escalate are offered exactly as without the banner, each with its confirmation
+
+### Requirement: FE-5 The history points to the escalations (RF-16 c, RF-10 a; RN-16, RN-20)
+
+The history of the staff detail (prior revisions and decisions) does not list
+escalations, which have their own section. When the request has at least one
+escalation record, the history MUST include a pointer that states that the
+coordination escalations are listed in the escalations section, gives the number
+of escalation records, and links to that section within the page. A request with
+no escalation record MUST show no pointer. The pointer MUST NOT carry any note or
+answer text, and MUST add no audit row and no audit event type. Its texts MUST
+exist in `es` and `en`.
+
+#### Scenario: Pointer with the count (4.9 RF-16 c)
+
+- GIVEN a request with two escalation records (one answered, one answered)
+- WHEN the secretary opens the detail
+- THEN the history states that escalations are listed in the escalations section and gives the count 2
+
+#### Scenario: The link reaches the section
+
+- GIVEN the pointer
+- WHEN the secretary activates its link
+- THEN the page position moves to the escalations section of the same detail
+
+#### Scenario: No escalation, no pointer
+
+- GIVEN a request never escalated
+- WHEN the secretary opens the detail
+- THEN no pointer is shown
+
+#### Scenario: Pointer holds no free text
+
+- GIVEN an escalation with a note and an answer
+- WHEN the pointer is rendered
+- THEN neither the note nor the answer appears in it

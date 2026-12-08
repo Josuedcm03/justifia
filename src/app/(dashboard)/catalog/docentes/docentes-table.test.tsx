@@ -35,7 +35,6 @@ function row(overrides: Partial<DocenteRow> = {}): DocenteRow {
   return {
     id: 5,
     nombreCompleto: "Ana Pérez",
-    login: "aperez",
     correo: "ana@uni.edu",
     activo: true,
     ...overrides,
@@ -47,11 +46,10 @@ const ROWS: DocenteRow[] = [
   row({
     id: 6,
     nombreCompleto: "Luis Gómez",
-    login: "lgomez",
     correo: "luis@uni.edu",
     activo: false,
   }),
-  row({ id: 7, nombreCompleto: "Eva Ríos", login: "erios", correo: null }),
+  row({ id: 7, nombreCompleto: "Eva Ríos", correo: null }),
 ];
 
 const DEFAULT_STATE = parseDocentesListParams({});
@@ -66,14 +64,16 @@ function renderTable({
   total = rows.length,
   state = DEFAULT_STATE,
   locale = "en",
+  canEdit,
 }: {
   rows?: readonly DocenteRow[];
   total?: number;
   state?: State;
   locale?: TestLocale;
+  canEdit?: boolean;
 } = {}) {
   return renderWithIntl(
-    <DocentesTable rows={rows} total={total} state={state} />,
+    <DocentesTable rows={rows} total={total} state={state} canEdit={canEdit} />,
     locale,
   );
 }
@@ -89,11 +89,11 @@ describe.each(["es", "en"] as const)("DocentesTable in %s", (locale) => {
       screen.getByRole("table", { name: new RegExp(copy.tableCaption) }),
     ).toBeVisible();
     const [, first, second, third] = screen.getAllByRole("row");
-    for (const text of ["Ana Pérez", "aperez", "ana@uni.edu"]) {
+    for (const text of ["Ana Pérez", "ana@uni.edu"]) {
       expect(within(first).getByText(text)).toBeVisible();
     }
     expect(within(first).getByText(shared.status.active)).toBeVisible();
-    for (const text of ["Luis Gómez", "lgomez", "luis@uni.edu"]) {
+    for (const text of ["Luis Gómez", "luis@uni.edu"]) {
       expect(within(second).getByText(text)).toBeVisible();
     }
     expect(within(second).getByText(shared.status.inactive)).toBeVisible();
@@ -101,22 +101,25 @@ describe.each(["es", "en"] as const)("DocentesTable in %s", (locale) => {
     expect(within(third).getByText(copy.noEmail)).toBeVisible();
   });
 
-  it("keeps the four columns in today's order, all sortable", () => {
+  it("has three columns, name, email and status, all sortable, and no login column (FE-24)", () => {
     renderTable({ locale });
 
     const headers = screen.getAllByRole("columnheader");
     expect(headers.map((header) => header.textContent)).toEqual([
       expect.stringContaining(copy.columns.name),
-      expect.stringContaining(copy.columns.login),
       expect.stringContaining(copy.columns.email),
       expect.stringContaining(copy.columns.status),
     ]);
-    const labels = [
-      copy.columns.name,
-      copy.columns.login,
-      copy.columns.email,
-      copy.columns.status,
-    ];
+    // The catalog also holds the secretaria's "actions" header; it is drawn
+    // only with `canEdit` (see the actions column describe below).
+    expect(Object.keys(copy.columns)).toEqual([
+      "name",
+      "email",
+      "status",
+      "actions",
+    ]);
+    expect(screen.queryByText("aperez")).not.toBeInTheDocument();
+    const labels = [copy.columns.name, copy.columns.email, copy.columns.status];
     headers.forEach((header, index) => {
       expect(
         within(header).getByRole("button", { name: labels[index] }),
@@ -176,10 +179,10 @@ describe("DocentesTable sorting (CM-LST-1, DT-SORT-2)", () => {
       total: 60,
     });
 
-    await user.click(screen.getByRole("button", { name: "Username" }));
+    await user.click(screen.getByRole("button", { name: "Status" }));
 
     expect(router.replace).toHaveBeenCalledWith(
-      `${BASE}?q=ana&status=all&sort=login&dir=asc&size=25`,
+      `${BASE}?q=ana&status=all&sort=status&dir=asc&size=25`,
       { scroll: false },
     );
   });
@@ -205,12 +208,100 @@ describe("DocentesTable is read-only (CM-LST-1, CM-ACC-1)", () => {
   });
 });
 
+describe.each(["es", "en"] as const)(
+  "DocentesTable actions column for the secretaria in %s (CM-LST-1, DM-15, DM-17)",
+  (locale) => {
+    const copy = messages[locale].catalog.docentes;
+    const shared = messages[locale].catalog.shared;
+
+    it("defaults canEdit to false: exactly the three data columns and no link in the body", () => {
+      renderTable({ locale });
+
+      expect(
+        screen.getAllByRole("columnheader").map((header) => header.textContent),
+      ).toEqual([
+        expect.stringContaining(copy.columns.name),
+        expect.stringContaining(copy.columns.email),
+        expect.stringContaining(copy.columns.status),
+      ]);
+      expect(screen.queryByText(copy.columns.actions)).not.toBeInTheDocument();
+      expect(screen.queryByText(copy.edit)).not.toBeInTheDocument();
+      for (const tr of screen.getAllByRole("row").slice(1)) {
+        expect(within(tr).queryAllByRole("link")).toHaveLength(0);
+      }
+    });
+
+    it("an explicit false draws the same three columns", () => {
+      renderTable({ locale, canEdit: false });
+
+      expect(screen.getAllByRole("columnheader")).toHaveLength(3);
+      for (const tr of screen.getAllByRole("row").slice(1)) {
+        expect(within(tr).queryAllByRole("link")).toHaveLength(0);
+      }
+    });
+
+    it("canEdit adds a fourth, last, non-sortable actions column", () => {
+      renderTable({ locale, canEdit: true });
+
+      const headers = screen.getAllByRole("columnheader");
+      expect(headers).toHaveLength(4);
+      expect(headers[3]).toHaveTextContent(copy.columns.actions);
+      expect(within(headers[3]).queryByRole("button")).toBeNull();
+      expect(headers[3]).not.toHaveAttribute("aria-sort");
+      // The three data columns keep sorting.
+      for (const index of [0, 1, 2]) {
+        expect(within(headers[index]).getByRole("button")).toBeVisible();
+      }
+    });
+
+    it("holds one Edit link per row, active or inactive, named after the docente", () => {
+      renderTable({ locale, canEdit: true });
+
+      const body = screen.getAllByRole("row").slice(1);
+      expect(body).toHaveLength(3);
+      for (const tr of body) {
+        expect(within(tr).queryByRole("button")).toBeNull();
+        expect(within(tr).getAllByRole("link")).toHaveLength(1);
+      }
+      const links = body.map((tr) => within(tr).getByRole("link"));
+      expect(links.map((a) => a.getAttribute("href"))).toEqual([
+        `${BASE}/5/edit`,
+        `${BASE}/6/edit`,
+        `${BASE}/7/edit`,
+      ]);
+      expect(links[0]).toHaveAccessibleName(`${copy.edit} Ana Pérez`);
+      // The inactive row is editable too (the page shows it read-only).
+      expect(links[1]).toHaveAccessibleName(`${copy.edit} Luis Gómez`);
+      expect(links[2]).toHaveAccessibleName(`${copy.edit} Eva Ríos`);
+    });
+
+    it("keeps the state as a word in every row and offers no create control", () => {
+      renderTable({ locale, canEdit: true });
+
+      const [, first, second] = screen.getAllByRole("row");
+      expect(within(first).getByText(shared.status.active)).toBeVisible();
+      expect(within(second).getByText(shared.status.inactive)).toBeVisible();
+      const hrefs = screen
+        .getAllByRole("link")
+        .map((a) => a.getAttribute("href") ?? "");
+      expect(hrefs.filter((href) => /\/new|create/i.test(href))).toEqual([]);
+    });
+
+    it("offers no create action in the empty state either", () => {
+      renderTable({ locale, canEdit: true, rows: [], total: 0 });
+
+      expect(screen.getByText(copy.empty)).toBeVisible();
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    });
+  },
+);
+
 describe("DocentesTable controls (CM-LST-1, DT-URL-2, DT-NAV-1)", () => {
   it("offers the status filter as links that keep the view and reset the page", () => {
     renderTable({
       state: stateOf({
         q: "ana",
-        sort: { key: "login", dir: "desc" },
+        sort: { key: "email", dir: "desc" },
         size: 25,
         page: 2,
       }),
@@ -222,7 +313,7 @@ describe("DocentesTable controls (CM-LST-1, DT-URL-2, DT-NAV-1)", () => {
       within(filter).getByRole("link", { name: "Inactive" }),
     ).toHaveAttribute(
       "href",
-      `${BASE}?q=ana&status=inactive&sort=login&dir=desc&size=25`,
+      `${BASE}?q=ana&status=inactive&sort=email&dir=desc&size=25`,
     );
     expect(
       within(filter).getByRole("link", { name: "Active" }),
@@ -309,7 +400,7 @@ describe("DocentesTable displayed fields only (DT-DATA-1)", () => {
 
     const { container } = renderTable({ rows: leaky });
 
-    expect(container.textContent).toContain("aperez");
+    expect(container.textContent).toContain("ana@uni.edu");
     for (const secret of [
       "HASH-SECRET-VALUE",
       "CIF-SECRET-VALUE",

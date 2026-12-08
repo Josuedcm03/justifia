@@ -1,6 +1,7 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createTranslator } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   messages,
@@ -8,19 +9,24 @@ import {
 } from "@/app/(dashboard)/requests/new/test-support";
 import { rolesSolicitantes } from "@/lib/auth/permissions";
 import type { Draft } from "@/lib/data/solicitudes";
+import { DEFAULT_PARAMETERS } from "@/lib/parameters/registry";
 
 const {
   requireRole,
   getLiveDraft,
   openDraft,
   getCorrectionReason,
+  getReturnedDocumentIds,
   listEnrollmentFailSoft,
+  getNormativeParameters,
 } = vi.hoisted(() => ({
   requireRole: vi.fn(),
   getLiveDraft: vi.fn(),
   openDraft: vi.fn(),
   getCorrectionReason: vi.fn(),
+  getReturnedDocumentIds: vi.fn(),
   listEnrollmentFailSoft: vi.fn(),
+  getNormativeParameters: vi.fn(),
 }));
 const deps = vi.hoisted(() => ({
   store: { id: "store" },
@@ -29,9 +35,21 @@ const deps = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth/dal", () => ({ requireRole }));
 vi.mock("@/lib/data/solicitudes", () => ({ getLiveDraft, openDraft }));
-vi.mock("@/lib/data/student-requests", () => ({ getCorrectionReason }));
+vi.mock("@/lib/data/student-requests", () => ({
+  getCorrectionReason,
+  getReturnedDocumentIds,
+}));
 vi.mock("@/lib/data/enrollment", () => ({ listEnrollmentFailSoft }));
 vi.mock("@/lib/intake/deps", () => ({ getIntakeDeps: () => deps }));
+// The loader is the only source of the limits the flow shows (NP-17, A11).
+vi.mock("@/lib/parameters/loader", () => ({ getNormativeParameters }));
+vi.mock("@/app/(dashboard)/requests/new/flow-steps", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/app/(dashboard)/requests/new/flow-steps")
+    >();
+  return { ...actual, FlowSteps: vi.fn(actual.FlowSteps) };
+});
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) =>
     createTranslator({
@@ -63,6 +81,7 @@ vi.mock("@/app/(dashboard)/requests/[id]/correct/actions", () => ({
 }));
 
 import CorrectRequestPage from "@/app/(dashboard)/requests/[id]/correct/page";
+import { FlowSteps } from "@/app/(dashboard)/requests/new/flow-steps";
 
 const RETURNED: Draft = {
   id: 31,
@@ -118,9 +137,92 @@ beforeEach(() => {
   getLiveDraft.mockReset().mockResolvedValue(RETURNED);
   openDraft.mockReset();
   getCorrectionReason.mockReset().mockResolvedValue(null);
+  getReturnedDocumentIds.mockReset().mockResolvedValue([]);
   listEnrollmentFailSoft
     .mockReset()
     .mockResolvedValue({ data: [GROUP], degraded: false });
+  getNormativeParameters.mockReset().mockResolvedValue({
+    values: DEFAULT_PARAMETERS,
+    fallback: [],
+    degraded: false,
+  });
+  vi.mocked(FlowSteps).mockClear();
+});
+
+describe("CorrectRequestPage limits (NP-17, A13)", () => {
+  it("reads the parameters once and hands the flow the limits in force", async () => {
+    getNormativeParameters.mockResolvedValue({
+      values: {
+        ...DEFAULT_PARAMETERS,
+        filingWindowDays: 10,
+        maxDocumentMib: 7,
+      },
+      fallback: [],
+      degraded: false,
+    });
+
+    await renderPage();
+
+    expect(getNormativeParameters).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(FlowSteps).mock.calls[0][0].limits).toEqual({
+      filingWindowDays: 10,
+      maxDocumentMib: 7,
+    });
+  });
+
+  describe("the causes the correction offers (NP-11, A14)", () => {
+    /** The loader result with `inactive` causes deactivated. */
+    const causesRead = (...inactive: string[]) => ({
+      values: {
+        ...DEFAULT_PARAMETERS,
+        causes: DEFAULT_PARAMETERS.causes.map((c) => ({
+          ...c,
+          activa: !inactive.includes(c.codigo),
+        })),
+      },
+      fallback: [],
+      degraded: false,
+    });
+    const offered = () => vi.mocked(FlowSteps).mock.calls[0][0].causes;
+
+    it("offers the active causes in the stored order", async () => {
+      getNormativeParameters.mockResolvedValue(
+        causesRead("intercambio_academico"),
+      );
+
+      await renderPage();
+
+      expect(offered()).toEqual([
+        "maternidad_paternidad",
+        "actividad_representativa",
+        "medica",
+        "fuerza_mayor",
+      ]);
+    });
+
+    it("adds the request's own cause when it is deactivated, in the stored order", async () => {
+      getNormativeParameters.mockResolvedValue(
+        causesRead("medica", "intercambio_academico"),
+      );
+
+      await renderPage();
+
+      expect(offered()).toEqual([
+        "maternidad_paternidad",
+        "actividad_representativa",
+        "medica",
+        "fuerza_mayor",
+      ]);
+    });
+  });
+
+  it("reads nothing when the request cannot be read", async () => {
+    getLiveDraft.mockRejectedValue(new Error("db down"));
+
+    await renderPage();
+
+    expect(getNormativeParameters).not.toHaveBeenCalled();
+  });
 });
 
 describe("CorrectRequestPage guard (RNF-01)", () => {
@@ -375,5 +477,226 @@ describe("CorrectRequestPage guided start (RN-17, SR-17)", () => {
     }
     expect(links).not.toContain("/requests/31/correct?step=3");
     expect(screen.getByText("Paso 3 de 4")).toBeInTheDocument();
+  });
+});
+
+// FE-16 (RF-08 a, c, D9): the page reads the ids of the version just returned
+// next to the draft and the reason, and the steps use them to mark each file.
+describe("CorrectRequestPage file marks (FE-16)", () => {
+  const WITH_ADDED: Draft = {
+    ...RETURNED,
+    documents: [
+      ...RETURNED.documents,
+      {
+        id: 3,
+        nombreOriginal: "nuevo.png",
+        tipo: "png",
+        tamanoBytes: 5,
+        estado: "valido",
+      },
+    ],
+  };
+  const rowOf = (name: string) =>
+    screen
+      .getAllByText(name)
+      .map((element) => element.closest("li"))
+      .find((item): item is HTMLLIElement => item !== null) as HTMLElement;
+
+  it("reads the returned ids of the session user's own request, by id", async () => {
+    await renderPage();
+
+    expect(getReturnedDocumentIds).toHaveBeenCalledTimes(1);
+    expect(getReturnedDocumentIds).toHaveBeenCalledWith(7, 31);
+  });
+
+  it("starts the read together with the draft and the reason, not after them", async () => {
+    let release: (value: Draft) => void = () => {};
+    getLiveDraft.mockReturnValue(
+      new Promise<Draft>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const rendered = CorrectRequestPage({
+      params: Promise.resolve({ id: "31" }),
+      searchParams: Promise.resolve({}),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(getReturnedDocumentIds).toHaveBeenCalledWith(7, 31);
+    expect(getCorrectionReason).toHaveBeenCalledWith(7, 31);
+
+    release(RETURNED);
+    renderIntl(await rendered);
+  });
+
+  it("marks the kept file Anterior and the added file Nuevo on step 3", async () => {
+    getLiveDraft.mockResolvedValue(WITH_ADDED);
+    getReturnedDocumentIds.mockResolvedValue([1]);
+
+    await renderPage("31", { step: "3" });
+
+    expect(rowOf("listo.pdf")).toHaveTextContent("Anterior");
+    expect(rowOf("nuevo.png")).toHaveTextContent("Nuevo");
+  });
+
+  it("marks them on the review step and in the resubmit dialog too", async () => {
+    getLiveDraft.mockResolvedValue(WITH_ADDED);
+    getReturnedDocumentIds.mockResolvedValue([1]);
+
+    await renderPage("31", { step: "4" });
+
+    expect(rowOf("listo.pdf")).toHaveTextContent("Anterior");
+    expect(rowOf("nuevo.png")).toHaveTextContent("Nuevo");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reenviar solicitud" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["listo.pdfAnterior", "nuevo.pngNuevo"]);
+  });
+
+  it("marks every file Nuevo when the returned version listed none", async () => {
+    getReturnedDocumentIds.mockResolvedValue([]);
+
+    await renderPage("31", { step: "3" });
+
+    expect(rowOf("listo.pdf")).toHaveTextContent("Nuevo");
+  });
+
+  it("shows the names with no mark, and still renders, when the ids cannot be read", async () => {
+    getReturnedDocumentIds.mockRejectedValue(new Error("db down"));
+
+    await renderPage("31", { step: "3" });
+
+    expect(heading("Documentos de respaldo")).toBeInTheDocument();
+    expect(screen.getByText("listo.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("Nuevo")).toBeNull();
+    expect(screen.queryByText("Anterior")).toBeNull();
+  });
+
+  it("reads nothing from the document route to name the files", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    getReturnedDocumentIds.mockResolvedValue([1]);
+
+    await renderPage("31", { step: "4" });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+});
+
+// FE-18 and FE-19 (RF-01): the correction reuses the four steps, so it gets the
+// same recap and notice, with the dates of the returned request and the
+// server's Managua "today".
+describe("CorrectRequestPage dates recap and future-start notice (FE-18, FE-19)", () => {
+  const NOTICE = /posterior a hoy/;
+  const RECAP_LABEL = "Fechas de ausencia";
+  const FUTURE = {
+    ...RETURNED,
+    fechaInicio: "2026-11-10",
+    fechaFin: "2026-11-12",
+  };
+
+  function at(instant: string) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(instant));
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("takes today in Managua: 2026-11-20 05:30 UTC is still 2026-11-19, so a start of 2026-11-20 is ahead", async () => {
+    at("2026-11-20T05:30:00Z");
+    getLiveDraft.mockResolvedValue({
+      ...RETURNED,
+      fechaInicio: "2026-11-20",
+      fechaFin: "2026-11-21",
+    });
+    await renderPage("31", { step: "1" });
+
+    expect(screen.getByRole("note")).toHaveTextContent(NOTICE);
+  });
+
+  it("shows the notice at 2026-11-02 02:00 UTC for a start of 2026-11-02", async () => {
+    at("2026-11-02T02:00:00Z");
+    getLiveDraft.mockResolvedValue({
+      ...RETURNED,
+      fechaInicio: "2026-11-02",
+      fechaFin: "2026-11-03",
+    });
+    await renderPage("31", { step: "1" });
+
+    expect(screen.getByRole("note")).toHaveTextContent(NOTICE);
+  });
+
+  it("shows no notice for a start that is today in Managua", async () => {
+    at("2026-11-20T05:30:00Z");
+    getLiveDraft.mockResolvedValue({
+      ...RETURNED,
+      fechaInicio: "2026-11-19",
+      fechaFin: "2026-11-21",
+    });
+    await renderPage("31", { step: "1" });
+
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it.each(["2", "3"])(
+    "shows the request's current dates in the recap at step %s, with the way back inside the correction",
+    async (step) => {
+      at("2026-11-02T18:00:00Z");
+      await renderPage("31", { step });
+
+      expect(screen.getByText(RECAP_LABEL)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Del jueves, 1 de octubre de 2026 al sábado, 3 de octubre de 2026",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Editar fechas" }),
+      ).toHaveAttribute("href", "/requests/31/correct?step=1");
+      expect(screen.queryByRole("note")).toBeNull();
+    },
+  );
+
+  it.each(["2", "3"])(
+    "carries the notice in the recap at step %s for a future start",
+    async (step) => {
+      at("2026-11-02T18:00:00Z");
+      getLiveDraft.mockResolvedValue(FUTURE);
+      await renderPage("31", { step });
+
+      expect(screen.getByRole("note")).toHaveTextContent(NOTICE);
+    },
+  );
+
+  it("repeats the notice under the period on the review and keeps the resubmit enabled", async () => {
+    at("2026-11-02T18:00:00Z");
+    getLiveDraft.mockResolvedValue(FUTURE);
+    await renderPage("31", { step: "4" });
+
+    const details = within(
+      screen.getByRole("region", { name: "Causa y fechas" }),
+    );
+    expect(details.getByRole("note")).toHaveTextContent(NOTICE);
+    expect(
+      screen.getByRole("button", { name: "Reenviar solicitud" }),
+    ).toBeEnabled();
+  });
+
+  it("keeps step 1 usable with the notice shown", async () => {
+    at("2026-11-02T18:00:00Z");
+    getLiveDraft.mockResolvedValue(FUTURE);
+    await renderPage("31", { step: "1" });
+
+    expect(screen.getByRole("note")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

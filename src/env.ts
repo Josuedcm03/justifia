@@ -29,6 +29,10 @@ const envSchema = z.object({
   // cron route assert them at use (justification-intake D1, D10).
   BLOB_READ_WRITE_TOKEN: optionalSecret(1),
   CRON_SECRET: optionalSecret(16),
+  // Token of the SEPARATE private backup store (backup-restore BK-4, BK-6).
+  // Optional so builds and tests need no store; the backup route answers
+  // `not_configured` and touches nothing while it is unset.
+  BACKUP_BLOB_READ_WRITE_TOKEN: optionalSecret(1),
   // Teacher remission mail (teacher-remission TR-9). Optional so builds and
   // tests need no provider; the Resend adapter asserts both at send time and
   // a missing value leaves the remission `pendiente`.
@@ -43,6 +47,18 @@ const envSchema = z.object({
   // use, and an unset one means "not configured", never a boot failure.
   EXTRACTION_API_URL: optionalSecret(1),
   EXTRACTION_API_KEY: optionalSecret(16),
+  // Student self-registration at /register. Closed by default: only the exact
+  // value "true" opens it (for a pilot session), because a self-registered
+  // account carries an unverified CIF and there is no email verification yet.
+  // Server-only; the register action enforces it.
+  REGISTRATION_OPEN: z
+    .string()
+    .optional()
+    .transform((value) => value === "true"),
+  // Commit of the running deploy, set by Vercel (U-02). Server-only: the
+  // dashboard layout passes its short form to the sidebar. Unset outside a
+  // Vercel deploy, where the interface shows "local".
+  VERCEL_GIT_COMMIT_SHA: z.preprocess(unsetWhenEmpty, z.string().optional()),
 });
 
 export const env = envSchema.parse(process.env);

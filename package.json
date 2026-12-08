@@ -20,6 +20,8 @@
     "db:seed:roles": "tsx src/db/seed-roles.ts",
     "db:seed": "npm run db:seed:roles && tsx src/db/seed.ts",
     "db:seed:carreras": "tsx src/db/seed-carreras.ts",
+    "db:seed:walk": "tsx src/db/seed-walk-catalog-schedule.ts",
+    "backup:restore": "tsx src/lib/backup/restore/cli.ts",
     "prepare": "git config core.hooksPath .githooks"
   },
   "dependencies": {
@@ -49,6 +51,7 @@
     "zod": "^4.5.4"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^7.0.1",

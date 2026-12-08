@@ -46,7 +46,7 @@ function issuerOf(row: ExtractionRowView | null): string | null {
 
 /** Why no issuer could be read, when no current document gave one. */
 function missingIssuerReason(
-  documents: readonly SignalDocument[],
+  documents: readonly RecurrenceDocument[],
 ): NotEvaluableReason {
   return pickReason(
     documents.map(({ extraction }) => {
@@ -58,9 +58,17 @@ function missingIssuerReason(
   );
 }
 
-type RecurrenceInput = {
+/**
+ * RN-14 reads the extraction only, so a batch caller needs no ids or marks. The
+ * rest of `SignalDocument` stays optional (not a bare `Pick`) so a full
+ * `SignalDocument` literal still type-checks for the existing callers.
+ */
+type RecurrenceDocument = Pick<SignalDocument, "extraction"> &
+  Partial<Omit<SignalDocument, "extraction">>;
+
+export type RecurrenceInput = {
   solicitudId: number;
-  documents: readonly SignalDocument[];
+  documents: readonly RecurrenceDocument[];
   periods: readonly string[];
   /** Earlier presented requests of the same student and period, raw issuers. */
   history: readonly IssuerHistoryRow[];

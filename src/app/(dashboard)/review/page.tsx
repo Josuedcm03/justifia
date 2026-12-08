@@ -3,14 +3,23 @@ import { getFormatter, getTranslations } from "next-intl/server";
 
 import { ApprovedTab } from "@/app/(dashboard)/review/approved-tab";
 import { CoordinationTab } from "@/app/(dashboard)/review/coordination-tab";
-import { DeadlineBadge } from "@/app/(dashboard)/review/deadline-badge";
+import {
+  DeadlineBadge,
+  FIRST_DUE_ROW,
+  FirstDueMark,
+} from "@/app/(dashboard)/review/deadline-badge";
 import {
   BUSINESS_TIME_ZONE,
   QueueCard,
   QueueEmpty,
   QueueStudent,
 } from "@/app/(dashboard)/review/queue-parts";
-import { filterQueueRows } from "@/app/(dashboard)/review/queue-search";
+import {
+  DEADLINE_FILTERS,
+  filterQueueRows,
+  parseDeadlineFilter,
+  queueCareers,
+} from "@/app/(dashboard)/review/queue-search";
 import { ReviewQueueSearch } from "@/app/(dashboard)/review/review-queue-search";
 import {
   ReviewQueueTable,
@@ -33,11 +42,12 @@ import {
   type QueueRow,
   type ReviewQueue,
 } from "@/lib/data/revision-queue";
-import { calendar } from "@/lib/intake/calendar";
 import { DECISION_KINDS } from "@/lib/intake/decision-templates";
 import { reviewTabOf, type ReviewTab } from "@/lib/intake/review-tabs";
 import type { RequestScope } from "@/lib/intake/request-scope";
 import { parseQ } from "@/lib/list-params";
+import { calendarOf, deadlineRulesOf } from "@/lib/parameters/derive";
+import { getNormativeParameters } from "@/lib/parameters/loader";
 
 const BASE = "/review";
 /** The cap every list applies to `q` (the data-table URL contract). */
@@ -50,19 +60,31 @@ const NOTICE =
   "border-success/30 border-l-success bg-success/8 text-success-ink rounded-lg border border-l-4 px-3 py-2 text-sm";
 
 type TabData =
-  | { tab: "pendiente"; queue: ReviewQueue }
+  | { tab: "pendiente"; queue: ReviewQueue; alertDays: number }
   | { tab: "en_revision_coordinacion"; rows: CoordinationQueueRow[] }
   | { tab: "aprobada"; rows: ApprovedRow[] };
 
-/** Reads only the selected tab; the other two are never queried. */
+/**
+ * Reads only the selected tab; the other two are never queried. The pending
+ * tab is the only one with a deadline, so it alone loads the parameters in
+ * force (once per render): the calendar and the RN-08 rules reach the queue as
+ * arguments (RR-QUEUE, NP-15).
+ */
 async function loadTab(
   tab: ReviewTab,
   scope: RequestScope,
   now: Date,
 ): Promise<TabData> {
   switch (tab) {
-    case "pendiente":
-      return { tab, queue: await listReviewQueue(scope, now, calendar) };
+    case "pendiente": {
+      const { values } = await getNormativeParameters();
+      const rules = deadlineRulesOf(values);
+      return {
+        tab,
+        queue: await listReviewQueue(scope, now, calendarOf(values), rules),
+        alertDays: rules.alertBusinessDays,
+      };
+    }
     case "en_revision_coordinacion":
       return { tab, ...(await listCoordinationQueue(scope)) };
     case "aprobada":
@@ -87,7 +109,13 @@ export default async function ReviewQueuePage({
   const t = await getTranslations("review.queue");
   const format = await getFormatter();
   const actorId = Number(user.sub);
-  const { resultado, estado, q: rawQ } = await searchParams;
+  const {
+    resultado,
+    estado,
+    q: rawQ,
+    carrera: rawCareer,
+    plazo: rawDeadline,
+  } = await searchParams;
   const tab = reviewTabOf(estado);
 
   const header = (
@@ -145,36 +173,57 @@ export default async function ReviewQueuePage({
       </div>
     );
   }
-  const { queue } = data;
-  // The search applies to the pending tab only; the audit counts the whole queue.
+  const { queue, alertDays } = data;
+  // The search and the filters apply to the pending tab only; the audit counts
+  // the whole queue. A career that no row has (a stale link) is no filter.
   const q = parseQ(rawQ, SEARCH_MAX);
-  const visibleRows = filterQueueRows(queue.rows, q);
+  const careers = queueCareers(queue.rows);
+  const career =
+    typeof rawCareer === "string" && careers.includes(rawCareer)
+      ? rawCareer
+      : "";
+  const deadlineFilter = parseDeadlineFilter(rawDeadline);
+  const visibleRows = filterQueueRows(queue.rows, {
+    q,
+    carrera: career,
+    plazo: deadlineFilter,
+  });
+  // The first request of the whole queue, found before the search narrows the
+  // list: a search that hides it leaves no mark on the rows it does show (FE-2).
+  const firstDueId = queue.rows[0]?.id ?? null;
 
   const received = (row: QueueRow) =>
     format.dateTime(row.clockStart, {
       dateStyle: "medium",
       timeZone: BUSINESS_TIME_ZONE,
     });
-  const dueOn = (row: QueueRow) =>
-    t("deadline.due", {
-      date: format.dateTime(new Date(`${row.deadline}T00:00:00Z`), {
-        dateStyle: "medium",
-        timeZone: "UTC",
-      }),
-    });
+  // The state and the date on one line: "Overdue · Nov 2". The date is the
+  // remission deadline, a calendar day, so it is formatted in UTC.
   const deadlineLabel = (row: QueueRow) =>
-    ({
-      en_plazo: t("deadline.onTime"),
-      por_vencer: t("deadline.dueSoon"),
-      vencida: t("deadline.overdue"),
-    })[row.status];
+    t(
+      {
+        en_plazo: "deadline.onTimeOn",
+        por_vencer: "deadline.dueSoonOn",
+        vencida: "deadline.overdueOn",
+      }[row.status],
+      {
+        date: format.dateTime(new Date(`${row.deadline}T00:00:00Z`), {
+          day: "numeric",
+          month: "short",
+          timeZone: "UTC",
+        }),
+      },
+    );
+  const deadlineHint = (row: QueueRow) =>
+    row.status === "por_vencer"
+      ? t("deadline.dueSoon", { days: alertDays })
+      : null;
   const name = (row: QueueRow) => row.estudianteNombre ?? t("unnamed");
   const resubmitted = (row: QueueRow) =>
     row.reenviada ? (
       <span className="text-muted-foreground text-xs">{t("resubmitted")}</span>
     ) : null;
-  const subjects = (row: QueueRow) =>
-    t("subjectsCount", { count: row.asignaturas });
+  const subjectsEmpty = t("subjectsCount", { count: 0 });
   const reviewLink = (row: QueueRow) => (
     <Link
       href={`${BASE}/${row.id}`}
@@ -185,12 +234,21 @@ export default async function ReviewQueuePage({
       {t("review")}
     </Link>
   );
-  const deadline = (row: QueueRow) => (
-    <div className="flex flex-col gap-1">
-      <DeadlineBadge status={row.status} label={deadlineLabel(row)} />
-      <span className="text-muted-foreground text-xs">{dueOn(row)}</span>
-    </div>
-  );
+  const firstDue = (row: QueueRow) =>
+    row.id === firstDueId ? t("firstDue") : null;
+  const deadline = (row: QueueRow) => {
+    const firstDueLabel = firstDue(row);
+    return (
+      <>
+        <DeadlineBadge
+          status={row.status}
+          label={deadlineLabel(row)}
+          title={deadlineHint(row) ?? undefined}
+        />
+        {firstDueLabel ? <FirstDueMark label={firstDueLabel} /> : null}
+      </>
+    );
+  };
 
   // The desktop table is a client module: it receives plain display values,
   // picked field by field, never the data-layer row and never a function.
@@ -201,10 +259,12 @@ export default async function ReviewQueuePage({
     name: name(row),
     cif: row.estudianteCif,
     career: row.estudianteCarrera ?? "",
-    subjectsText: subjects(row),
+    subjectNames: row.asignaturaNombres,
+    subjectsEmpty,
     deadlineStatus: row.status,
     deadlineLabel: deadlineLabel(row),
-    dueOnText: dueOn(row),
+    deadlineHint: deadlineHint(row),
+    firstDueLabel: firstDue(row),
     reviewLabel: t("review"),
     reviewAriaLabel: t("reviewNamed", { name: name(row) }),
   }));
@@ -227,17 +287,82 @@ export default async function ReviewQueuePage({
         <QueueEmpty message={t("empty")} />
       ) : (
         <>
-          <ReviewQueueSearch
-            q={q}
-            total={visibleRows.length}
-            label={t("search.label")}
-            placeholder={t("search.placeholder")}
-          />
+          {/* One frame: from md the toolbar sits inside the table card, like
+              the toolbar of the catalog lists; below md it stays above the
+              stacked cards. */}
+          <div className="md:border-border md:bg-card md:shadow-soft flex flex-col gap-4 md:gap-0 md:overflow-hidden md:rounded-xl md:border">
+            <div className="md:border-border md:border-b md:px-6 md:py-4">
+              <ReviewQueueSearch
+                q={q}
+                total={visibleRows.length}
+                label={t("search.label")}
+                placeholder={t("search.placeholder")}
+                career={{
+                  label: t("filters.career.label"),
+                  value: career,
+                  options: [
+                    { value: "", label: t("filters.career.all") },
+                    ...careers.map((value) => ({ value, label: value })),
+                  ],
+                }}
+                deadline={{
+                  label: t("filters.deadline.label"),
+                  value: deadlineFilter,
+                  options: [
+                    { value: "", label: t("filters.deadline.all") },
+                    ...DEADLINE_FILTERS.map((value) => ({
+                      value,
+                      label: t(`filters.deadline.${value}`),
+                    })),
+                  ],
+                }}
+              />
+            </div>
+
+            {visibleRows.length === 0 ? null : (
+              <>
+                <ul
+                  aria-label={t("caption")}
+                  className="flex flex-col gap-4 md:hidden"
+                >
+                  {visibleRows.map((row) => (
+                    <QueueCard
+                      key={row.id}
+                      className={
+                        row.id === firstDueId ? FIRST_DUE_ROW : undefined
+                      }
+                    >
+                      <QueueStudent name={name(row)} cif={row.estudianteCif} />
+                      <p className="text-muted-foreground text-sm break-words">
+                        {row.estudianteCarrera} ·{" "}
+                        {row.asignaturaNombres.length > 0
+                          ? row.asignaturaNombres.join(", ")
+                          : subjectsEmpty}
+                      </p>
+                      <p className="text-sm">
+                        {received(row)} {resubmitted(row)}
+                      </p>
+                      <div className="flex flex-col">{deadline(row)}</div>
+                      {reviewLink(row)}
+                    </QueueCard>
+                  ))}
+                </ul>
+
+                <div className="hidden md:block">
+                  <ReviewQueueTable rows={tableRows} caption={t("caption")} />
+                </div>
+              </>
+            )}
+          </div>
 
           {visibleRows.length === 0 ? (
             <EmptyState
               variant="no-results"
-              title={t("noResults.title", { q })}
+              title={
+                q === ""
+                  ? t("noResults.titleFiltered")
+                  : t("noResults.title", { q })
+              }
               hint={t("noResults.hint")}
               clear={{
                 href: BASE,
@@ -245,32 +370,7 @@ export default async function ReviewQueuePage({
                 prefetch: false,
               }}
             />
-          ) : (
-            <>
-              <ul
-                aria-label={t("caption")}
-                className="flex flex-col gap-4 md:hidden"
-              >
-                {visibleRows.map((row) => (
-                  <QueueCard key={row.id}>
-                    <QueueStudent name={name(row)} cif={row.estudianteCif} />
-                    <p className="text-muted-foreground text-sm break-words">
-                      {row.estudianteCarrera} · {subjects(row)}
-                    </p>
-                    <p className="text-sm">
-                      {received(row)} {resubmitted(row)}
-                    </p>
-                    {deadline(row)}
-                    {reviewLink(row)}
-                  </QueueCard>
-                ))}
-              </ul>
-
-              <div className="border-border bg-card shadow-soft hidden overflow-hidden rounded-xl border md:block">
-                <ReviewQueueTable rows={tableRows} caption={t("caption")} />
-              </div>
-            </>
-          )}
+          ) : null}
         </>
       )}
     </div>

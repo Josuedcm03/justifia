@@ -6,17 +6,24 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/db", () => ({ db: {} }));
 
 import { db } from "@/db";
+import { eventoAuditoria } from "@/db/audit-schema";
 import { carrera, rol, usuario } from "@/db/schema";
+import { accountCreatedEvent, REGISTRATION_ORIGIN } from "@/lib/audit/events";
+import { AUDITABLE_USER_FIELDS } from "@/lib/audit/types";
 import { CATALOG_OPTIONS_MAX } from "@/lib/catalog/list-params";
 import type { CatalogExecutor } from "@/lib/data/catalog";
+import { RolDesconocidoError } from "@/lib/data/roles";
 import {
   buildDocentesWhere,
-  createUsuario,
+  createStaffUsuario,
   createUsuariosBulk,
+  findLoginAccount,
   getCatalogActor,
   getUserFacultadId,
+  getUsuarioByLogin,
   listDocenteOptions,
   listDocentes,
+  registerStudentUsuario,
   updateClaveAndClearFlag,
   type NuevaCuentaImportada,
 } from "@/lib/data/users";
@@ -168,52 +175,6 @@ describe("updateClaveAndClearFlag (FPC: Successful change)", () => {
     );
     expect(text).toBe('"Usuario"."Id" = $1');
     expect(params).toEqual([42]);
-  });
-});
-
-describe("createUsuario (SR-16: facultadId is accepted and persisted)", () => {
-  function stubInsert(inserted: Record<string, unknown>) {
-    const calls: { table: unknown; values: Record<string, unknown> }[] = [];
-    (db as unknown as Record<string, unknown>).select = () => ({
-      from: () => ({
-        where: () => ({ limit: async () => [{ id: 4 }] }),
-      }),
-    });
-    (db as unknown as Record<string, unknown>).insert = (table: unknown) => ({
-      values: (values: Record<string, unknown>) => {
-        calls.push({ table, values });
-        return { returning: async () => [{ ...values, id: 77, ...inserted }] };
-      },
-    });
-    return calls;
-  }
-
-  const base = {
-    login: "sec1",
-    hashClave: "hash",
-    rol: "secretaria" as const,
-    nombreCompleto: "Rosa Lopez",
-  };
-
-  it("writes the facultadId it was given and returns it", async () => {
-    const calls = stubInsert({ facultadId: 3, carreraId: null });
-
-    const created = await createUsuario({ ...base, facultadId: 3 });
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0].table).toBe(usuario);
-    expect(calls[0].values).toMatchObject({ facultadId: 3, rolId: 4 });
-    expect(created.facultadId).toBe(3);
-    expect(created.rol).toBe("secretaria");
-  });
-
-  it("leaves facultadId out when none is given, and returns null", async () => {
-    const calls = stubInsert({ facultadId: null, carreraId: null });
-
-    const created = await createUsuario(base);
-
-    expect(calls[0].values).not.toHaveProperty("facultadId");
-    expect(created.facultadId).toBeNull();
   });
 });
 
@@ -721,6 +682,633 @@ describe("listDocentes (CM-LST-1: Docentes list carries no credential, Database 
       page: 1,
       pageSize: 10,
       degraded: true,
+    });
+  });
+});
+
+// FE-21, FE-22, FE-25: the sign-in identifier resolves by email (any role) or by
+// CIF (students only), and never through the stored Login.
+describe("findLoginAccount (FE-21, FE-22, FE-25)", () => {
+  type Call = {
+    projection: unknown;
+    table: unknown;
+    joined: unknown[];
+    where: unknown;
+    limit: number;
+  };
+
+  function stubSelect(rows: unknown[]) {
+    const calls: Call[] = [];
+    (db as unknown as Record<string, unknown>).select = (
+      projection: unknown,
+    ) => ({
+      from: (table: unknown) => {
+        const joined: unknown[] = [];
+        const chain = {
+          innerJoin: (target: unknown) => {
+            joined.push(target);
+            return chain;
+          },
+          where: (where: unknown) => ({
+            limit: async (limit: number) => {
+              calls.push({ projection, table, joined, where, limit });
+              return rows;
+            },
+          }),
+        };
+        return chain;
+      },
+    });
+    return calls;
+  }
+
+  function render(where: unknown) {
+    return new PgDialect().sqlToQuery(
+      where as Parameters<PgDialect["sqlToQuery"]>[0],
+    );
+  }
+
+  const student = {
+    id: 7,
+    login: "legacy-student",
+    hashClave: "$2b$12$hash",
+    nombreCompleto: "Ana Perez",
+    cif: "26001234",
+    correo: null,
+    activo: true,
+    debeCambiarClave: false,
+    rol: "estudiante" as const,
+  };
+  const staff = { ...student, id: 9, rol: "secretaria" as const, cif: null };
+
+  describe("by email", () => {
+    it("compares lower(Correo) to the normalized value and reads at most two rows", async () => {
+      const calls = stubSelect([staff]);
+
+      await findLoginAccount("  Ana.Perez@UNI.edu ");
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0].table).toBe(usuario);
+      expect(calls[0].joined).toEqual([rol]);
+      expect(calls[0].limit).toBe(2);
+      const { sql: text, params } = render(calls[0].where);
+      expect(text).toBe('lower("Usuario"."Correo") = $1');
+      expect(params).toEqual(["ana.perez@uni.edu"]);
+    });
+
+    it.each([
+      ["secretaria", staff],
+      ["estudiante", student],
+    ])("resolves one match for a %s", async (_role, account) => {
+      stubSelect([account]);
+
+      expect(await findLoginAccount("ana.perez@uni.edu")).toBe(account);
+    });
+
+    it("fails closed when two accounts share the email ignoring case (FE-22)", async () => {
+      stubSelect([staff, { ...staff, id: 10 }]);
+
+      expect(await findLoginAccount("ana@uni.edu")).toBeNull();
+    });
+
+    it("gives null when nothing matches", async () => {
+      stubSelect([]);
+
+      expect(await findLoginAccount("nobody@uni.edu")).toBeNull();
+    });
+  });
+
+  describe("by CIF", () => {
+    it("matches Cif exactly on the cleaned value and only for role estudiante", async () => {
+      const calls = stubSelect([student]);
+
+      await findLoginAccount("  26-00 1234 ");
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0].table).toBe(usuario);
+      expect(calls[0].joined).toEqual([rol]);
+      expect(calls[0].limit).toBe(1);
+      const { sql: text, params } = render(calls[0].where);
+      expect(text).toBe('("Usuario"."Cif" = $1 and "Rol"."Codigo" = $2)');
+      expect(params).toEqual(["26001234", "estudiante"]);
+    });
+
+    it("resolves the student", async () => {
+      stubSelect([student]);
+
+      expect(await findLoginAccount("26001234")).toBe(student);
+    });
+
+    it("never resolves a staff row, even if one came back", async () => {
+      stubSelect([staff]);
+
+      expect(await findLoginAccount("26001234")).toBeNull();
+    });
+
+    it("gives null when nothing matches", async () => {
+      stubSelect([]);
+
+      expect(await findLoginAccount("26001299")).toBeNull();
+    });
+
+    it("runs no query for a CIF that is empty after cleaning", async () => {
+      const calls = stubSelect([student]);
+
+      expect(await findLoginAccount(" - - ")).toBeNull();
+      expect(calls).toHaveLength(0);
+    });
+  });
+
+  it("runs no query for a blank identifier", async () => {
+    const calls = stubSelect([student]);
+
+    expect(await findLoginAccount("   ")).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  // Owner decision 2026-11-20 (task 9.1): no Login fallback ships. The stored
+  // Login is read only as data of the matched account, never as a key.
+  it.each([
+    ["an email", "maria@uni.edu"],
+    ["a CIF", "26001234"],
+    ["a former username", "maria.perez"],
+  ])("never selects on Login when the identifier is %s", async (_k, raw) => {
+    const calls = stubSelect([student]);
+
+    await findLoginAccount(raw);
+
+    for (const call of calls) {
+      expect(render(call.where).sql).not.toContain('"Login"');
+    }
+  });
+
+  it("returns the shape of getUsuarioByLogin, so the session claims are unchanged", async () => {
+    const byEmail = stubSelect([staff]);
+    await findLoginAccount("ana@uni.edu");
+    const byCif = stubSelect([student]);
+    await findLoginAccount("26001234");
+    const byLogin = stubSelect([staff]);
+    await getUsuarioByLogin("maria");
+
+    const keys = (p: unknown) => Object.keys(p as object).sort();
+    expect(keys(byEmail[0].projection)).toEqual(keys(byLogin[0].projection));
+    expect(keys(byCif[0].projection)).toEqual(keys(byLogin[0].projection));
+    expect(keys(byEmail[0].projection)).toEqual(
+      expect.arrayContaining([
+        "id",
+        "login",
+        "rol",
+        "nombreCompleto",
+        "activo",
+        "hashClave",
+        "debeCambiarClave",
+      ]),
+    );
+  });
+
+  it("fails loud: a database error propagates", async () => {
+    (db as unknown as Record<string, unknown>).select = () => {
+      throw new Error("db down");
+    };
+
+    await expect(findLoginAccount("ana@uni.edu")).rejects.toThrow("db down");
+  });
+});
+
+describe("createStaffUsuario (SAC-AUD-1, D5: audited staff creation)", () => {
+  const input = {
+    login: "rosa@uni.edu",
+    hashClave: "$2b$12$hashhashhashhashhashhash",
+    rol: "secretaria" as const,
+    nombreCompleto: "Rosa Lopez",
+    correo: "rosa@uni.edu",
+    telefono: "8888-0000",
+    facultadId: 3,
+  };
+
+  type Recorded = { table: unknown; values: unknown };
+
+  /**
+   * Doubles the pooled client and the transaction it opens. `steps` is the
+   * order of everything that touched the database, so the tests can pin that
+   * the role lookup runs before the transaction and the audit insert is the
+   * last statement inside it.
+   */
+  function stubStaff(
+    options: {
+      roles?: { id: number }[];
+      insertError?: Error;
+      auditError?: Error;
+    } = {},
+  ) {
+    const steps: string[] = [];
+    const writes: Recorded[] = [];
+    (db as unknown as Record<string, unknown>).select = () => ({
+      from: () => ({
+        where: () => ({
+          limit: async () => {
+            steps.push("role lookup");
+            return options.roles ?? [{ id: 4 }];
+          },
+        }),
+      }),
+    });
+    const tx = {
+      insert: (table: unknown) => ({
+        values: (values: unknown) => {
+          writes.push({ table, values });
+          if (table === eventoAuditoria) {
+            steps.push("insert audit");
+            return options.auditError
+              ? Promise.reject(options.auditError)
+              : Promise.resolve();
+          }
+          steps.push("insert usuario");
+          return {
+            returning: async () => {
+              if (options.insertError) throw options.insertError;
+              return [{ ...(values as object), id: 77 }];
+            },
+          };
+        },
+      }),
+    };
+    (db as unknown as Record<string, unknown>).transaction = async (
+      work: (handle: typeof tx) => Promise<unknown>,
+    ) => {
+      steps.push("begin");
+      try {
+        const result = await work(tx);
+        steps.push("commit");
+        return result;
+      } catch (error) {
+        steps.push("rollback");
+        throw error;
+      }
+    };
+    return { steps, writes };
+  }
+
+  it("resolves the role before the transaction, inserts the account, then audits as the last statement", async () => {
+    const { steps } = stubStaff();
+
+    await createStaffUsuario(9, input);
+
+    expect(steps).toEqual([
+      "role lookup",
+      "begin",
+      "insert usuario",
+      "insert audit",
+      "commit",
+    ]);
+  });
+
+  it("throws RolDesconocidoError before any transaction opens", async () => {
+    const { steps, writes } = stubStaff({ roles: [] });
+
+    await expect(createStaffUsuario(9, input)).rejects.toBeInstanceOf(
+      RolDesconocidoError,
+    );
+
+    expect(steps).toEqual(["role lookup"]);
+    expect(writes).toEqual([]);
+  });
+
+  it("inserts the account with the resolved role id and the code removed, and returns the account with its role code", async () => {
+    const { writes } = stubStaff({ roles: [{ id: 6 }] });
+
+    const created = await createStaffUsuario(9, input);
+
+    const [account] = writes;
+    expect(account.table).toBe(usuario);
+    expect(account.values).toMatchObject({
+      login: "rosa@uni.edu",
+      hashClave: input.hashClave,
+      nombreCompleto: "Rosa Lopez",
+      correo: "rosa@uni.edu",
+      facultadId: 3,
+      rolId: 6,
+    });
+    expect(account.values).not.toHaveProperty("rol");
+    expect(created).toMatchObject({
+      id: 77,
+      login: "rosa@uni.edu",
+      facultadId: 3,
+      rol: "secretaria",
+    });
+  });
+
+  it("leaves facultadId out of the insert when none is given (SR-16)", async () => {
+    const { writes } = stubStaff();
+
+    await createStaffUsuario(9, {
+      login: input.login,
+      hashClave: input.hashClave,
+      rol: "secretaria",
+      nombreCompleto: input.nombreCompleto,
+    });
+
+    expect(writes[0].values).not.toHaveProperty("facultadId");
+  });
+
+  it.each(["docente", "coordinacion", "secretaria"] as const)(
+    "audits one usuario.creado for a %s, with the creator as actor, the new id as entity and field names only",
+    async (rolCode) => {
+      const { writes } = stubStaff();
+
+      await createStaffUsuario(9, { ...input, rol: rolCode });
+
+      const audits = writes.filter((w) => w.table === eventoAuditoria);
+      expect(audits).toHaveLength(1);
+      expect(audits[0].values).toEqual([
+        {
+          actorId: 9,
+          accion: "usuario.creado",
+          entidadTipo: "Usuario",
+          entidadId: 77,
+          datos: {
+            campos: AUDITABLE_USER_FIELDS,
+            rol: rolCode,
+            origen: "manual",
+          },
+        },
+      ]);
+    },
+  );
+
+  it("puts no value of the account in the audit row: no name, email, phone, login or hash", async () => {
+    const { writes } = stubStaff();
+
+    await createStaffUsuario(9, input);
+
+    const audit = JSON.stringify(
+      writes.find((w) => w.table === eventoAuditoria)?.values,
+    );
+    for (const secret of [
+      "Rosa Lopez",
+      "rosa@uni.edu",
+      "8888-0000",
+      input.hashClave,
+    ]) {
+      expect(audit).not.toContain(secret);
+    }
+    expect(audit).not.toContain("importacionSha256");
+  });
+
+  it("rejects when the audit insert fails, so the transaction rolls the account back", async () => {
+    const { steps } = stubStaff({ auditError: new Error("audit down") });
+
+    await expect(createStaffUsuario(9, input)).rejects.toThrow("audit down");
+
+    expect(steps).toEqual([
+      "role lookup",
+      "begin",
+      "insert usuario",
+      "insert audit",
+      "rollback",
+    ]);
+  });
+
+  it("writes no audit row when the account insert fails", async () => {
+    const { steps } = stubStaff({ insertError: new Error("unique violation") });
+
+    await expect(createStaffUsuario(9, input)).rejects.toThrow(
+      "unique violation",
+    );
+
+    expect(steps).not.toContain("insert audit");
+    expect(steps.at(-1)).toBe("rollback");
+  });
+});
+
+describe("registerStudentUsuario (AEA-5, AEA-7: audited self-registration)", () => {
+  const input = {
+    login: "sentinel-login",
+    hashClave: "$2b$12$sentinelhashsentinelhash",
+    nombreCompleto: "Sentinel Nombre Zeta",
+    correo: "sentinel.correo@uni.edu",
+    telefono: "7777-1234",
+    cif: "CIF-SENTINEL-99",
+    carreraId: 5,
+  };
+
+  type Recorded = { table: unknown; values: unknown };
+
+  /**
+   * Same doubles as `stubStaff`: `steps` is the order of everything that
+   * touched the database. `insertedId` is what the insert hands back, so a test
+   * can tell the actor of the row apart from any value of the caller.
+   * `roleCodes` are the codes the role lookup asked for.
+   */
+  function stubRegistration(
+    options: {
+      roles?: { id: number }[];
+      insertedId?: number;
+      insertError?: Error;
+      auditError?: Error;
+    } = {},
+  ) {
+    const steps: string[] = [];
+    const writes: Recorded[] = [];
+    const roleCodes: unknown[] = [];
+    (db as unknown as Record<string, unknown>).select = () => ({
+      from: () => ({
+        where: (condition: Parameters<PgDialect["sqlToQuery"]>[0]) => ({
+          limit: async () => {
+            steps.push("role lookup");
+            roleCodes.push(...new PgDialect().sqlToQuery(condition).params);
+            return options.roles ?? [{ id: 4 }];
+          },
+        }),
+      }),
+    });
+    const tx = {
+      insert: (table: unknown) => ({
+        values: (values: unknown) => {
+          writes.push({ table, values });
+          if (table === eventoAuditoria) {
+            steps.push("insert audit");
+            return options.auditError
+              ? Promise.reject(options.auditError)
+              : Promise.resolve();
+          }
+          steps.push("insert usuario");
+          return {
+            returning: async () => {
+              if (options.insertError) throw options.insertError;
+              return [{ ...(values as object), id: options.insertedId ?? 42 }];
+            },
+          };
+        },
+      }),
+    };
+    (db as unknown as Record<string, unknown>).transaction = async (
+      work: (handle: typeof tx) => Promise<unknown>,
+    ) => {
+      steps.push("begin");
+      try {
+        const result = await work(tx);
+        steps.push("commit");
+        return result;
+      } catch (error) {
+        steps.push("rollback");
+        throw error;
+      }
+    };
+    return { steps, writes, roleCodes };
+  }
+
+  it("resolves the role before the transaction, inserts the account, then audits as the last statement", async () => {
+    const { steps } = stubRegistration();
+
+    await registerStudentUsuario(input);
+
+    expect(steps).toEqual([
+      "role lookup",
+      "begin",
+      "insert usuario",
+      "insert audit",
+      "commit",
+    ]);
+  });
+
+  it("takes the role id of estudiante even when the input is cast to carry another role", async () => {
+    const { writes, roleCodes } = stubRegistration({ roles: [{ id: 6 }] });
+    const forged = { ...input, rol: "administrador" } as unknown as Parameters<
+      typeof registerStudentUsuario
+    >[0];
+
+    const created = await registerStudentUsuario(forged);
+
+    expect(roleCodes).toEqual(["estudiante"]);
+    const [account] = writes;
+    expect(account.table).toBe(usuario);
+    expect(account.values).toMatchObject({ rolId: 6, login: "sentinel-login" });
+    expect(account.values).not.toHaveProperty("rol");
+    expect(created.rol).toBe("estudiante");
+    const audit = writes.find((w) => w.table === eventoAuditoria);
+    expect(audit?.values).toMatchObject([{ datos: { rol: "estudiante" } }]);
+  });
+
+  it.each([42, 9001])(
+    "audits one usuario.creado whose actor and entity are the inserted id %i, with the registro origin",
+    async (insertedId) => {
+      const { writes } = stubRegistration({ insertedId });
+
+      await registerStudentUsuario(input);
+
+      const audits = writes.filter((w) => w.table === eventoAuditoria);
+      expect(audits).toHaveLength(1);
+      expect(audits[0].values).toEqual([
+        {
+          actorId: insertedId,
+          accion: "usuario.creado",
+          entidadTipo: "Usuario",
+          entidadId: insertedId,
+          datos: accountCreatedEvent({
+            usuarioId: insertedId,
+            rol: "estudiante",
+            origin: REGISTRATION_ORIGIN,
+          }).datos,
+        },
+      ]);
+      expect(audits[0].values).toMatchObject([
+        { datos: { origen: "registro", rol: "estudiante" } },
+      ]);
+    },
+  );
+
+  it("ignores an actor or user id smuggled into the input", async () => {
+    const { writes } = stubRegistration({ insertedId: 42 });
+    const forged = {
+      ...input,
+      actorId: 1,
+      usuarioId: 1,
+      id: 1,
+    } as unknown as Parameters<typeof registerStudentUsuario>[0];
+
+    await registerStudentUsuario(forged);
+
+    const audit = writes.find((w) => w.table === eventoAuditoria);
+    expect(audit?.values).toMatchObject([{ actorId: 42, entidadId: 42 }]);
+  });
+
+  it("takes no actor parameter: the data is the only argument", () => {
+    expect(registerStudentUsuario.length).toBe(1);
+  });
+
+  it("throws RolDesconocidoError before any transaction opens", async () => {
+    const { steps, writes } = stubRegistration({ roles: [] });
+
+    await expect(registerStudentUsuario(input)).rejects.toBeInstanceOf(
+      RolDesconocidoError,
+    );
+
+    expect(steps).toEqual(["role lookup"]);
+    expect(writes).toEqual([]);
+  });
+
+  it("rejects when the audit insert fails, so the transaction rolls the account back", async () => {
+    const { steps } = stubRegistration({ auditError: new Error("audit down") });
+
+    await expect(registerStudentUsuario(input)).rejects.toThrow("audit down");
+
+    expect(steps).toEqual([
+      "role lookup",
+      "begin",
+      "insert usuario",
+      "insert audit",
+      "rollback",
+    ]);
+  });
+
+  it("writes no audit row when the account insert fails", async () => {
+    const { steps } = stubRegistration({
+      insertError: new Error("unique violation"),
+    });
+
+    await expect(registerStudentUsuario(input)).rejects.toThrow(
+      "unique violation",
+    );
+
+    expect(steps).not.toContain("insert audit");
+    expect(steps.at(-1)).toBe("rollback");
+  });
+
+  it("puts no value of the account in the audit row: no name, email, phone, Cif, login or hash", async () => {
+    const { writes } = stubRegistration();
+
+    await registerStudentUsuario(input);
+
+    const audit = JSON.stringify(
+      writes.find((w) => w.table === eventoAuditoria)?.values,
+    );
+    expect(audit).toContain("registro");
+    for (const secret of [
+      input.nombreCompleto,
+      input.correo,
+      input.telefono,
+      input.cif,
+      input.login,
+      input.hashClave,
+    ]) {
+      expect(audit).not.toContain(secret);
+    }
+    expect(audit).not.toContain("importacionSha256");
+  });
+
+  it("returns the same DTO as createStaffUsuario for the same account", async () => {
+    stubRegistration();
+    const registered = await registerStudentUsuario(input);
+    stubRegistration();
+    const staff = await createStaffUsuario(9, { ...input, rol: "estudiante" });
+
+    expect(registered).toEqual(staff);
+    expect(registered).toMatchObject({
+      id: 42,
+      login: "sentinel-login",
+      rol: "estudiante",
+      carreraId: 5,
     });
   });
 });

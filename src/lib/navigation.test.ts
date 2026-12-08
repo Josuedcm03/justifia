@@ -4,6 +4,7 @@ import {
   Briefcase,
   ChartColumn,
   ClipboardCheck,
+  ClipboardList,
   FilePlus,
   FileSpreadsheet,
   GraduationCap,
@@ -11,6 +12,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Settings,
+  SlidersHorizontal,
   Users,
 } from "lucide-react";
 import { describe, expect, it } from "vitest";
@@ -21,7 +23,9 @@ import {
   canFileRequests,
   canImportCatalog,
   canManageCatalog,
+  canManageEnrollments,
   canManageOwnEnrollment,
+  canManageParameters,
   canReviewRequests,
   canViewReports,
 } from "@/lib/auth/permissions";
@@ -48,8 +52,8 @@ const ALL_ROLES: readonly RolUsuario[] = [
 // Characterization pin (BS-NAV-1): the list the sidebar rendered before the
 // config moved out of `app-sidebar.tsx`, plus the `/requests` and `/review`
 // entries main added and the merge dropped (Batch S). Content and order must not
-// change (D7: the settings entry stays as it was, even though its route does not
-// exist). Proved by a mutation check, see apply-progress.
+// change (D7: the settings entry stays as it was; its route now redirects to the
+// profile). Proved by a mutation check, see apply-progress.
 describe("NAV_ITEMS (BS-NAV-1 characterization)", () => {
   it("equals the previous sidebar list in content and order", () => {
     expect(NAV_ITEMS).toEqual([
@@ -110,6 +114,13 @@ describe("NAV_ITEMS (BS-NAV-1 characterization)", () => {
             visibleTo: canManageCatalog,
           },
           {
+            key: "catalogInscripciones",
+            href: "/catalog/inscripciones",
+            icon: ClipboardList,
+            visibleTo: canManageEnrollments,
+            prefetch: false,
+          },
+          {
             key: "catalogImport",
             href: "/catalog/import",
             icon: FileSpreadsheet,
@@ -120,6 +131,12 @@ describe("NAV_ITEMS (BS-NAV-1 characterization)", () => {
             href: "/users",
             icon: Users,
             visibleTo: canCreateUsers,
+          },
+          {
+            key: "parameters",
+            href: "/parameters",
+            icon: SlidersHorizontal,
+            visibleTo: canManageParameters,
           },
         ],
       },
@@ -152,6 +169,36 @@ describe("NAV_ITEMS (BS-NAV-1 characterization)", () => {
     });
   });
 
+  it("opts the inscripciones entry out of prefetching (its page writes an audited read)", () => {
+    const children = NAV_ITEMS.flatMap((item) =>
+      "children" in item ? item.children : [],
+    );
+    const inscripciones = children.find(
+      (child) => child.key === "catalogInscripciones",
+    );
+
+    expect(inscripciones).toMatchObject({
+      href: "/catalog/inscripciones",
+      icon: ClipboardList,
+      prefetch: false,
+    });
+  });
+
+  it("places inscripciones after Docentes and before Import, in the administration group", () => {
+    const group = NAV_ITEMS.find((item) => item.key === "administration");
+    const keys =
+      group && "children" in group ? group.children.map((c) => c.key) : [];
+
+    expect(keys).toEqual([
+      "catalogAsignaturas",
+      "catalogDocentes",
+      "catalogInscripciones",
+      "catalogImport",
+      "users",
+      "parameters",
+    ]);
+  });
+
   it("places reports after coordination and before administration", () => {
     const keys = NAV_ITEMS.map((item) => item.key);
 
@@ -166,7 +213,10 @@ describe("NAV_ITEMS (BS-NAV-1 characterization)", () => {
 
     for (const leaf of leaves.filter(
       (l) =>
-        l.key !== "review" && l.key !== "coordination" && l.key !== "reports",
+        l.key !== "review" &&
+        l.key !== "coordination" &&
+        l.key !== "reports" &&
+        l.key !== "catalogInscripciones",
     )) {
       expect(leaf, leaf.key).not.toHaveProperty("prefetch");
     }
@@ -195,6 +245,9 @@ describe("isCurrentPath", () => {
     ["/users-archive", "/users", false],
     ["/catalog/asignaturas/3/grupos/new", "/catalog/asignaturas", true],
     ["/catalog/asignaturas", "/catalog/docentes", false],
+    ["/catalog/inscripciones", "/catalog/inscripciones", true],
+    ["/catalog/inscripciones", "/catalog/asignaturas", false],
+    ["/catalog/asignaturas", "/catalog/inscripciones", false],
   ])("%s against %s is %s", (pathname, href, expected) => {
     expect(isCurrentPath(pathname, href)).toBe(expected);
   });
@@ -230,8 +283,10 @@ describe("isNavVisible (same predicates as the sidebar)", () => {
     ["reports", ["coordinacion"]],
     ["catalogAsignaturas", STAFF],
     ["catalogDocentes", STAFF],
+    ["catalogInscripciones", ["secretaria"]],
     ["catalogImport", ["secretaria"]],
     ["users", STAFF],
+    ["parameters", ["secretaria"]],
   ] as const)("%s is visible to exactly %j", (key, visible) => {
     for (const rol of ALL_ROLES) {
       expect(isNavVisible(leaf(key), rol), `${key} for ${rol}`).toBe(
@@ -244,6 +299,15 @@ describe("isNavVisible (same predicates as the sidebar)", () => {
 describe("trailFor (BS-CTX-1)", () => {
   it.each([
     ["/", { key: "dashboard", href: "/", exact: true }],
+    [
+      "/parameters",
+      {
+        groupKey: "administration",
+        key: "parameters",
+        href: "/parameters",
+        exact: true,
+      },
+    ],
     [
       "/users",
       { groupKey: "administration", key: "users", href: "/users", exact: true },
@@ -291,6 +355,28 @@ describe("trailFor (BS-CTX-1)", () => {
         key: "catalogDocentes",
         href: "/catalog/docentes",
         exact: true,
+      },
+    ],
+    [
+      "/catalog/inscripciones",
+      {
+        groupKey: "administration",
+        key: "catalogInscripciones",
+        href: "/catalog/inscripciones",
+        exact: true,
+        prefetch: false,
+      },
+    ],
+    [
+      // The assign page is not a menu entry: Inscripciones stays the active
+      // one and the trail resolves to it (S3b-1).
+      "/catalog/inscripciones/assign",
+      {
+        groupKey: "administration",
+        key: "catalogInscripciones",
+        href: "/catalog/inscripciones",
+        exact: false,
+        prefetch: false,
       },
     ],
     [
@@ -361,6 +447,7 @@ describe("trailFor (BS-CTX-1)", () => {
       "/review/42",
       "/reports",
       "/reports/requests",
+      "/catalog/inscripciones",
     ]) {
       expect(trailFor(pathname)?.prefetch, pathname).toBe(false);
     }
@@ -409,8 +496,10 @@ describe("shortcutsFor (BS-HOME-1 inputs)", () => {
         "/review",
         "/catalog/asignaturas",
         "/catalog/docentes",
+        "/catalog/inscripciones",
         "/catalog/import",
         "/users",
+        "/parameters",
       ],
     ],
   ] as const)("%s gets exactly its destinations, in order", (rol, hrefs) => {

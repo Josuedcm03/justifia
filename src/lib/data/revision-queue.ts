@@ -26,6 +26,7 @@ import {
 } from "@/lib/intake/escalation";
 import type { NonWorkingDaysProvider } from "@/lib/intake/ports";
 import type { RequestScope } from "@/lib/intake/request-scope";
+import type { DeadlineRules } from "@/lib/parameters/derive";
 
 // The three review tabs (RF-06, RF-10, RF-15, E14). Each one lists the in-scope
 // requests of one state and nothing else, so `rechazada`, `devuelta` and
@@ -48,6 +49,8 @@ export type QueueRow = {
   estudianteCarrera: string | null;
   /** Number of classes of the request (the cause is never listed here). */
   asignaturas: number;
+  /** The subject names of those classes, in subject-code order. */
+  asignaturaNombres: string[];
   /** `ReenviadaEn` when resubmitted, else `PresentadaEn`: the receipt date. */
   clockStart: Date;
   reenviada: boolean;
@@ -55,6 +58,26 @@ export type QueueRow = {
   deadline: string;
   status: DeadlineStatus;
 };
+
+/** The status of one pending row, from its effective clock start (RN-08). */
+function statusOfRow(
+  r: Pick<
+    Awaited<ReturnType<typeof reviewQueueQuery>>[number],
+    "id" | "presentadaEn" | "reenviadaEn" | "plazoInicioEn"
+  >,
+  today: string,
+  calendar: NonWorkingDaysProvider,
+  rules: DeadlineRules,
+) {
+  const clockStart = r.reenviadaEn ?? r.presentadaEn;
+  if (clockStart === null) {
+    throw new Error(`Pending request ${r.id} has no presentation date`);
+  }
+  return {
+    clockStart,
+    ...deadlineStatus(managuaToday(clockStartOf(r)), today, calendar, rules),
+  };
+}
 
 export type ReviewQueue = {
   rows: QueueRow[];
@@ -80,10 +103,17 @@ export function reviewQueueQuery(scope: RequestScope) {
     .orderBy(asc(effectiveClockStart(solicitud)), asc(solicitud.id));
 }
 
+/**
+ * The remission deadline and the alert of each row are computed on read from
+ * the calendar and the rules in force the caller loaded (RN-08, RNF-14): a
+ * saved parameter reaches requests presented earlier, and the stored
+ * `PlazoInicioEn` is only read, never recomputed.
+ */
 export async function listReviewQueue(
   scope: RequestScope,
   now: Date,
   calendar: NonWorkingDaysProvider,
+  rules: DeadlineRules,
 ): Promise<ReviewQueue> {
   const today = managuaToday(now);
   const calendarLoaded = calendar.coversYear(Number(today.slice(0, 4)));
@@ -98,14 +128,11 @@ export async function listReviewQueue(
   return {
     calendarLoaded,
     rows: rows.map((r) => {
-      const clockStart = r.reenviadaEn ?? r.presentadaEn;
-      if (clockStart === null) {
-        throw new Error(`Pending request ${r.id} has no presentation date`);
-      }
-      const { status, deadline } = deadlineStatus(
-        managuaToday(clockStartOf(r)),
+      const { clockStart, status, deadline } = statusOfRow(
+        r,
         today,
         calendar,
+        rules,
       );
       return {
         id: r.id,
@@ -113,6 +140,7 @@ export async function listReviewQueue(
         estudianteCif: r.estudianteCif,
         estudianteCarrera: r.estudianteCarrera,
         asignaturas: classes.get(r.id)?.length ?? 0,
+        asignaturaNombres: (classes.get(r.id) ?? []).map((c) => c.nombre),
         clockStart,
         reenviada: r.reenviadaEn !== null,
         deadline,
@@ -120,6 +148,37 @@ export async function listReviewQueue(
       };
     }),
   };
+}
+
+export type QueueCounts = {
+  pendientes: number;
+  vencidas: number;
+  porVencer: number;
+};
+
+/**
+ * How many pending requests of the scope there are, and how many of them are
+ * overdue or due soon: the three figures of the secretary's home. It runs the
+ * same query, calendar and rules as the queue, so the figures match the list
+ * a click on them opens, but it reads no classes and returns no row, so no
+ * personal data leaves the data layer. It is not the audited queue read: the
+ * page that lists the requests writes that row, this count never does.
+ */
+export async function countReviewQueue(
+  scope: RequestScope,
+  now: Date,
+  calendar: NonWorkingDaysProvider,
+  rules: DeadlineRules,
+): Promise<QueueCounts> {
+  const today = managuaToday(now);
+  const counts: QueueCounts = { pendientes: 0, vencidas: 0, porVencer: 0 };
+  for (const r of await reviewQueueQuery(scope)) {
+    const { status } = statusOfRow(r, today, calendar, rules);
+    counts.pendientes += 1;
+    if (status === "vencida") counts.vencidas += 1;
+    if (status === "por_vencer") counts.porVencer += 1;
+  }
+  return counts;
 }
 
 export type CoordinationQueueRow = {

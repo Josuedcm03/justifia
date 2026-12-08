@@ -115,6 +115,7 @@ function NavGroupItem({
                 render={
                   <Link
                     href={link.href}
+                    prefetch={prefetchOf(link)}
                     aria-current={isActive ? "page" : undefined}
                   />
                 }
@@ -133,9 +134,12 @@ function NavGroupItem({
 export function AppSidebar({
   rol,
   nombre,
+  version,
 }: {
   rol: RolUsuario;
   nombre: string;
+  /** Short commit of the running deploy, read on the server (U-02). */
+  version: string;
 }) {
   const t = useTranslations("nav");
   const tCommon = useTranslations("common");
@@ -232,6 +236,10 @@ export function AppSidebar({
             </span>
           </div>
         </div>
+        <p className="text-label text-muted-foreground mt-3 flex gap-1">
+          <span>{t("version")}</span>
+          <span className="font-mono">{version}</span>
+        </p>
       </SidebarFooter>
     </Sidebar>
   );

@@ -254,10 +254,14 @@ value in the request input MUST be ignored. A `coordinacion` caller without a
 `CarreraId` (so with no derivable facultad) MUST be refused: nothing is created
 and an ordinary form error is returned, not a redirect. Accounts of every other
 role are created with a null `FacultadId`. `facultadId` MUST be in
-`AUDITABLE_USER_FIELDS`, so the account-creation audit row lists it. There is
-no edit-user screen, so this covers new accounts only; a `secretaria` account
-that already exists receives its `FacultadId` through a one-off, owner-confirmed
-`UPDATE` of that single row (tasks 7.7), never through this flow.
+`AUDITABLE_USER_FIELDS`, so the account-creation audit row (SAC-AUD-1) lists it.
+There is no screen that edits a `secretaria` account, so this covers new accounts
+only; a `secretaria` account that already exists receives its `FacultadId` through
+a one-off, owner-confirmed `UPDATE` of that single row (tasks 7.7), never through
+this flow. Docentes are edited in the Docentes module (`docente-maintenance`),
+which never changes a `FacultadId`: docentes have none.
+(Previously: "There is no edit-user screen, so this covers new accounts only"; the
+audit row was described as existing although the form did not write it.)
 
 #### Scenario: Coordinator creates a secretaria in their facultad
 
@@ -265,6 +269,7 @@ that already exists receives its `FacultadId` through a one-off, owner-confirmed
 - WHEN they create a `secretaria` with otherwise valid data
 - THEN the account is created with `FacultadId` = A
 - AND the creation audit row lists `facultadId` among the fields
+- AND (Previously: stated without a form row; the row is now written, SAC-AUD-1)
 
 #### Scenario: Forged facultad ignored
 
@@ -285,6 +290,163 @@ that already exists receives its `FacultadId` through a one-off, owner-confirmed
 - WHEN the account is created
 - THEN its `FacultadId` is null
 
+### Requirement: FE-27 Account creation asks no "Usuario" and derives Login (UX-21; RN-02, RNF-01)
+
+The staff creation form MUST NOT show or ask for a "Usuario". The server MUST set
+the new account's `Login` deterministically from the normalized email (trimmed,
+lower-case, the full address), with the same rule as the imported docentes (see
+`imported-account-provisioning` "Login derivation"), and MUST ignore any `login`
+value in the request. A derived `Login` that equals the `Login` of an existing
+account MUST make the creation fail with an ordinary form error, with nothing
+created and no suffix added. Accounts that exist before this change MUST keep
+their `Login` unchanged. The audit row of the creation (SAC-AUD-1) carries no
+`Login` value. Texts MUST exist in `es` and `en`.
+(Previously: "The audit row of the creation keeps its existing shape.", which
+assumed a row the form did not write.)
+
+#### Scenario: The form has no Usuario field
+
+- GIVEN an `administrador`, `coordinacion` or `secretaria` opening `/users/new`
+- WHEN the form renders
+- THEN it has no "Usuario" field and asks for name, email, password and the role-specific fields only
+
+#### Scenario: Login derived from the email
+
+- GIVEN a valid creation with the email "Ana.Perez@uni.edu"
+- WHEN it succeeds
+- THEN the account's `Login` is derived from "ana.perez@uni.edu" and its email is stored as "ana.perez@uni.edu"
+
+#### Scenario: Posted login ignored
+
+- GIVEN a hand-crafted request that carries `login=other`
+- WHEN the account is created
+- THEN its `Login` is the derived one
+
+#### Scenario: Derived Login collision
+
+- GIVEN an existing account whose `Login` equals the one derived for the new email
+- WHEN the creation is submitted
+- THEN no account is created and an ordinary form error is returned, with no redirect to the denied screen
+- AND no audit row exists for the refused creation
+
+#### Scenario: Existing logins untouched
+
+- GIVEN accounts created before this change with a chosen "Usuario"
+- WHEN the change is applied
+- THEN their `Login` values are unchanged
+
+### Requirement: FE-28 Staff accounts require a unique email (UX-21; RN-02, RNF-01)
+
+Creating a staff account MUST require an email: a missing or empty email, or one
+that is not a valid address of at most 160 characters, MUST make the creation
+fail with an ordinary form error, with nothing created and no redirect. The email
+MUST be stored normalized. An email equal, ignoring case and surrounding
+whitespace, to the email of an existing account MUST make the creation fail the
+same way. The rule applies to every role the flow can assign. Accounts created
+before this change without an email, which have no CIF either, are not altered
+by it; they cannot sign in by any value, their stored `Login` included, because
+no fallback exists (`auth-entry-access` FE-21, FE-25). Texts MUST exist in `es`
+and `en`.
+
+#### Scenario: Email required and unique (table-driven)
+
+| Email submitted | Existing accounts | Result |
+|---|---|---|
+| empty or absent | any | refused, error on email |
+| `not-an-email` | any | refused, error on email |
+| 161 characters | any | refused, error on email |
+| `ana@uni.edu` | none with that email | account created |
+| `ANA@uni.edu` | one with `ana@uni.edu` | refused, error on email, nothing created |
+
+- GIVEN a creator and otherwise valid data for an allowed role
+- WHEN they submit the email in the row
+- THEN the outcome is as shown
+
+#### Scenario: Every assignable role needs it
+
+- GIVEN an `administrador` creating a `coordinacion`, a `coordinacion` creating a `secretaria` and a `secretaria` creating a `docente`
+- WHEN each submits without an email
+- THEN each is refused with an error on the email
+
+#### Scenario: New staff can sign in
+
+- GIVEN a staff account just created with an email and a password
+- WHEN its holder submits that email and password at sign-in
+- THEN they are signed in (`auth-entry-access` FE-21)
+
+#### Scenario: Older email-less accounts are untouched
+
+- GIVEN an active coordinator account created before this change with no email and no CIF
+- WHEN the change is applied
+- THEN the account is unchanged and cannot sign in, by its stored `Login` or by any other value, until it has an email
+
+### Requirement: SAC-AUD-1 Account creation from the form is audited (D5; RF-12 a, RNF-06 a)
+
+A successful creation at `/users/new`, for every role the form can create
+(`coordinacion`, `secretaria` and `docente`), MUST write exactly one
+`usuario.creado` audit row, inside the same database transaction as the insert of
+the account, with the creating user as actor, entity type `Usuario`, the new
+account's id as entity id, and a payload of field names only with `origen`
+`manual` (`audit-log` DM-AUD-1 to DM-AUD-3). If the audit insert fails, no account
+MUST exist and the form MUST answer with an ordinary form error and no redirect.
+A refused creation MUST write no row. Nothing else about the form changes: check
+(a) before parsing, check (b), the input schema and its messages, the Login
+derivation, the email uniqueness check, the career check, the facultad rule, the
+password hashing, `DebeCambiarClave`, the redirect to `/users` on success, and every
+outcome listed in the Purpose table. Student self-registration is not created by
+this form; its own audit row is specified in `auth-entry-access` (AEA-5).
+
+#### Scenario: One row per created role (table-driven) [PG]
+
+| Creator | Role created | Audit rows added |
+|---|---|---|
+| `administrador` | `coordinacion` | 1 (`usuario.creado`) |
+| `coordinacion` | `secretaria` | 1 (`usuario.creado`, lists `facultadId`) |
+| `secretaria` | `docente` | 1 (`usuario.creado`) |
+
+- GIVEN a creator and valid data for the role from the row
+- WHEN the form is submitted
+- THEN the account exists, the user is redirected to `/users`, and exactly the
+  audit rows in the row exist, with the creator as actor and the new account's id
+  as entity id
+
+#### Scenario: Audit insert failure creates no account [PG]
+
+- GIVEN a valid creation whose audit insert is made to fail
+- WHEN the action runs
+- THEN no account with that email exists, no audit row exists, and the form shows
+  an ordinary error without redirecting
+
+#### Scenario: Refusals write no row (table-driven) [PG]
+
+| Refusal |
+|---|
+| check (a): a caller who may not create |
+| check (b): a role outside the caller's assignable set |
+| invalid data (including role `estudiante`) |
+| email already held by another account, in any case |
+| derived Login already in use |
+| `coordinacion` account without a valid career |
+| `coordinacion` caller without a career creating a `secretaria` |
+
+- GIVEN the refusal from the row
+- WHEN the form is submitted
+- THEN the outcome (redirect to the denied screen or ordinary form error) is the
+  one defined before this change, no account is created and no audit row exists
+
+#### Scenario: Concurrent creations of one email [PG]
+
+- GIVEN two creations of the same new email at the same time
+- WHEN both run
+- THEN exactly one account and one `usuario.creado` row exist, and the other
+  request gets the ordinary duplicate form error
+
+#### Scenario: The row holds no value
+
+- GIVEN a created account with a name, email, phone and password
+- WHEN its audit payload is serialized
+- THEN it holds none of them, nor the derived `Login` nor a hash
+
 ## Assumptions and open questions
 
 - Decision (user): a request refused by check (b) is redirected to the
@@ -304,7 +466,8 @@ that already exists receives its `FacultadId` through a one-off, owner-confirmed
   admins come from the seed.
 - Assumption: a `secretaria` created by a `coordinacion` is NOT scoped to the
   coordinator's career.
-- Assumption: self-registration (creates `estudiante`) is unchanged and out of
-  this capability.
+- Assumption: self-registration (creates `estudiante`) is out of this capability;
+  its audit row is specified in `auth-entry-access` (AEA-5 to AEA-7) (`register-audit`).
 - Assumption: accounts created earlier are untouched.
 - Assumption: the "Settings" and "Dashboard" sidebar items are unaffected.
+- Decision (`docente-maintenance` D5): the form's audit row is written inside the same transaction as the insert, with `origen` `manual`, and the audit insert failing creates no account. (Superseded for `/register` by `register-audit`: the self-registration is now audited; students registered before that change are not backfilled, an accepted gap, decision Q3.)

@@ -97,6 +97,7 @@ export async function GET(request: Request): Promise<Response> {
     const rowOf = (row: ReportRequestView): WorkbookRow => ({
       student: row.estudianteNombre ?? "",
       cif: row.estudianteCif ?? "",
+      recurrences: row.recurrences,
       cause: isCausa(row.causa) ? tCause(row.causa) : "",
       state: tState(row.estado),
       absence:
@@ -122,6 +123,7 @@ export async function GET(request: Request): Promise<Response> {
         columns: {
           student: t("detail.columns.student"),
           cif: t("detail.columns.cif"),
+          recurrences: t("detail.columns.recurrences"),
           cause: t("detail.columns.cause"),
           state: t("detail.columns.state"),
           absence: t("detail.columns.absence"),

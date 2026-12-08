@@ -240,6 +240,26 @@ describe("reports structure: the download route (CR-XLS-1, CR-XLS-4)", () => {
   });
 });
 
+describe("reports structure: one recurrence read for the screen and the file (CR-REC-1)", () => {
+  it("reads the recurrence only through the request detail module, so no page or route can fork the count", () => {
+    expect(usersOf("listReportRecurrence")).toEqual(
+      [
+        "src/lib/data/report-recurrence.ts",
+        "src/lib/data/report-requests.ts",
+      ].sort(),
+    );
+  });
+
+  it("keeps the recurrence module read-only: it never writes", () => {
+    const text =
+      sources.find((s) => s.path === "src/lib/data/report-recurrence.ts")
+        ?.text ?? "";
+
+    expect(text.length).toBeGreaterThan(0);
+    expect(text).not.toMatch(/\.(insert|update|delete)\(|\btransaction\(/);
+  });
+});
+
 describe("reports structure: links opt out of prefetch (CR-AUDIT-1, N2, guard 2)", () => {
   /** A link the guard covers: written under reports/ or aimed at /reports. */
   const isReportLink = (path: string, tag: string) =>

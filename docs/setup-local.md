@@ -63,8 +63,9 @@ rama se creó desde producción ya las trae. Si no, se aplican con:
 npm run db:migrate
 ```
 
-`npm run db:seed` crea los roles y tres usuarios de personal. Las contraseñas
-se piden al responsable del proyecto; no están en esta guía.
+`npm run db:seed` crea los roles y tres usuarios de personal. Su contraseña se
+toma de la variable `SEED_PASSWORD` (8 caracteres o más); sin ella, el seed se
+detiene antes de escribir. La contraseña no está en el código ni en esta guía.
 
 ### 2.3 Variables de entorno
 
@@ -84,6 +85,7 @@ Copy-Item .env.example .env
 | `EXTRACTION_API_KEY`          | no                              | vacía en local                                             |
 | `CRON_SECRET`                 | para probar el barrido          | 16 caracteres o más, aleatorio                             |
 | `RESEND_API_KEY`, `MAIL_FROM` | no                              | solo para el correo de remisión a docentes                 |
+| `REGISTRATION_OPEN`           | no                              | vacía: el registro de estudiantes queda cerrado            |
 
 Para generar un valor aleatorio:
 
@@ -104,6 +106,13 @@ Reglas de `EXTRACTION_API_URL` (las valida `src/lib/extraction/config.ts`):
 `--api-key` (como en producción). Si la completas, tiene que tener 16
 caracteres o más y ser la misma que recibe el servidor.
 
+`REGISTRATION_OPEN` abre el autorregistro de estudiantes en `/register`. Está
+cerrado por defecto: solo el valor exacto `true` lo abre; vacía, ausente o con
+cualquier otro valor, `/register` muestra un aviso en lugar del formulario,
+el inicio de sesión oculta el enlace para registrarse y el servidor rechaza
+cualquier alta. Ponla en `true` solo durante una sesión piloto, porque las
+cuentas así creadas llevan un CIF sin verificar, y no la definas en producción.
+
 ### 2.4 Comprobar que la aplicación funciona
 
 ```powershell
@@ -121,6 +130,32 @@ reales. Para ver solo los reales:
 ```powershell
 npx eslint . --rule '{\"prettier/prettier\":[\"error\",{\"endOfLine\":\"auto\"}]}'
 ```
+
+### 2.5 Respaldo y restauración (solo el propietario)
+
+La tarea diaria `/api/cron/backup` (12:00 UTC) copia la base y los documentos a
+un almacén Blob privado, separado del de producción, y conserva las últimas
+siete copias de la base. Solo corre en producción: en local no hace falta
+definir nada, y sin `BACKUP_BLOB_READ_WRITE_TOKEN` la ruta responde
+`not_configured` sin leer la base ni tocar ningún almacén.
+
+La restauración (`npm run backup:restore`) la ejecuta el propietario desde su
+máquina, contra una base vacía y migrada que no sea la de producción. Sus
+variables no van en `.env`: el comando no lee archivos de entorno, así que se
+definen en la sesión de la terminal, solo mientras dura el simulacro.
+
+| Variable                        | Para qué                                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `RESTORE_DATABASE_URL`          | base destino, vacía y migrada                                                                         |
+| `RESTORE_ALLOW_WRITES`          | confirmación explícita de escritura (`1`)                                                             |
+| `BACKUP_BLOB_READ_WRITE_TOKEN`  | almacén de respaldo, privado y distinto del de producción (la tarea diaria lo usa solo en producción) |
+| `RESTORE_BLOB_READ_WRITE_TOKEN` | almacén Blob privado nuevo donde se restauran los documentos                                          |
+| `BLOB_READ_WRITE_TOKEN`         | almacén de producción: solo se compara para probar que no es el destino                               |
+| `DATABASE_URL`                  | opcional: la base de la aplicación, solo se compara con el destino                                    |
+
+Los pasos completos, de dónde sale cada valor y cómo se lee el informe están en
+[`docs/restore-runbook.md`](./restore-runbook.md). Ninguna de estas variables
+se guarda en el repositorio ni se comparte por chat.
 
 ## 3. Servidor del modelo (NuExtract3)
 

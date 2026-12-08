@@ -13,6 +13,7 @@ export type WorkbookLabels = {
   columns: {
     student: string;
     cif: string;
+    recurrences: string;
     cause: string;
     state: string;
     absence: string;
@@ -36,10 +37,15 @@ export type WorkbookFilters = {
   cause: string;
 };
 
-/** One request, every cell already text; the classes are one line each. */
+/**
+ * One request, every text cell already text; the classes are one line each. The
+ * recurrence count (CR-REC-1) is the one number cell: it is not student-controlled,
+ * so it carries no formula risk and a spreadsheet can sort it.
+ */
 export type WorkbookRow = {
   student: string;
   cif: string;
+  recurrences: number;
   cause: string;
   state: string;
   absence: string;
@@ -53,7 +59,7 @@ export type WorkbookInput = {
   rows: readonly WorkbookRow[];
 };
 
-const COLUMN_WIDTHS = [28, 14, 24, 22, 28, 14, 56];
+const COLUMN_WIDTHS = [28, 14, 14, 24, 22, 28, 14, 56];
 const SUMMARY_WIDTHS = [26, 40];
 
 export function buildReportWorkbook(input: WorkbookInput): ExcelJS.Workbook {
@@ -66,6 +72,7 @@ export function buildReportWorkbook(input: WorkbookInput): ExcelJS.Workbook {
   data.addRow([
     labels.columns.student,
     labels.columns.cif,
+    labels.columns.recurrences,
     labels.columns.cause,
     labels.columns.state,
     labels.columns.absence,
@@ -80,13 +87,14 @@ export function buildReportWorkbook(input: WorkbookInput): ExcelJS.Workbook {
     const added = data.addRow([
       row.student,
       row.cif,
+      row.recurrences,
       row.cause,
       row.state,
       row.absence,
       row.submitted,
       row.classes.join("\n"),
     ]);
-    added.getCell(7).alignment = { wrapText: true, vertical: "top" };
+    added.getCell(8).alignment = { wrapText: true, vertical: "top" };
   }
 
   const summary = workbook.addWorksheet(labels.sheets.summary);

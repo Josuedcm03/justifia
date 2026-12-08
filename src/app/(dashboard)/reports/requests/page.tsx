@@ -54,10 +54,7 @@ export default async function ReportRequestsPage({
   const actorId = Number(user.sub);
 
   const plainHeader = (
-    <PageHeader
-      title={t("detail.title")}
-      description={t("detail.description")}
-    />
+    <PageHeader title={t("detail.title")} hint={t("detail.description")} />
   );
 
   const scope = await resolveReportScope(actorId, user.rol);
@@ -117,7 +114,7 @@ export default async function ReportRequestsPage({
   const header = (
     <PageHeader
       title={t("detail.title")}
-      description={t("detail.description")}
+      hint={t("detail.description")}
       action={
         <a
           href={exportHref(query)}
@@ -140,6 +137,7 @@ export default async function ReportRequestsPage({
     id: row.id,
     student: row.estudianteNombre ?? "",
     cif: row.estudianteCif ?? "",
+    recurrences: row.recurrences,
     cause: isCausa(row.causa) ? tCause(row.causa) : "",
     state: tState(row.estado),
     absence:
@@ -238,6 +236,7 @@ export default async function ReportRequestsPage({
           columns={{
             student: t("detail.columns.student"),
             cif: t("detail.columns.cif"),
+            recurrences: t("detail.columns.recurrences"),
             cause: t("detail.columns.cause"),
             state: t("detail.columns.state"),
             absence: t("detail.columns.absence"),

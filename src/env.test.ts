@@ -45,6 +45,34 @@ describe("env (justification-intake D1, D10)", () => {
   });
 });
 
+describe("env BACKUP_BLOB_READ_WRITE_TOKEN (backup-restore BK-4, BK-6)", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("exposes the backup store token when set, apart from the production token", async () => {
+    const env = await loadEnv({
+      BACKUP_BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_backup_placeholder",
+      BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_placeholder",
+    });
+    expect(env.BACKUP_BLOB_READ_WRITE_TOKEN).toBe(
+      "vercel_blob_rw_backup_placeholder",
+    );
+    expect(env.BLOB_READ_WRITE_TOKEN).toBe("vercel_blob_rw_placeholder");
+  });
+
+  it("is optional: unset or empty never throws at import (builds and tests need no store)", async () => {
+    const unset = await loadEnv({ BACKUP_BLOB_READ_WRITE_TOKEN: undefined });
+    expect(unset.BACKUP_BLOB_READ_WRITE_TOKEN).toBeUndefined();
+
+    const empty = await loadEnv({ BACKUP_BLOB_READ_WRITE_TOKEN: "" });
+    expect(empty.BACKUP_BLOB_READ_WRITE_TOKEN).toBeUndefined();
+  });
+});
+
 describe("env mail settings (teacher-remission TR-9)", () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
@@ -176,5 +204,56 @@ describe("env extraction settings (document-extraction DE-12)", () => {
   it("accepts a key of exactly 16 characters", async () => {
     const env = await loadEnv({ EXTRACTION_API_KEY: "k".repeat(16) });
     expect(env.EXTRACTION_API_KEY).toBe("k".repeat(16));
+  });
+});
+
+describe("env REGISTRATION_OPEN (student self-registration switch)", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("opens registration only for the exact value true", async () => {
+    const env = await loadEnv({ REGISTRATION_OPEN: "true" });
+    expect(env.REGISTRATION_OPEN).toBe(true);
+  });
+
+  it("keeps registration closed when the variable is unset or empty", async () => {
+    vi.unstubAllEnvs();
+    vi.stubEnv("REGISTRATION_OPEN", undefined);
+    const unset = await loadEnv({});
+    expect(unset.REGISTRATION_OPEN).toBe(false);
+
+    const empty = await loadEnv({ REGISTRATION_OPEN: "" });
+    expect(empty.REGISTRATION_OPEN).toBe(false);
+  });
+
+  it.each(["TRUE", "True", "1", "yes", "on", " true", "true ", "false"])(
+    "keeps registration closed for %j",
+    async (value) => {
+      const env = await loadEnv({ REGISTRATION_OPEN: value });
+      expect(env.REGISTRATION_OPEN).toBe(false);
+    },
+  );
+});
+
+describe("env VERCEL_GIT_COMMIT_SHA (visible version, U-02)", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("exposes the commit Vercel sets on a deploy", async () => {
+    const env = await loadEnv({ VERCEL_GIT_COMMIT_SHA: "a".repeat(40) });
+    expect(env.VERCEL_GIT_COMMIT_SHA).toBe("a".repeat(40));
+  });
+
+  it("treats an unset or empty variable as no commit", async () => {
+    const env = await loadEnv({ VERCEL_GIT_COMMIT_SHA: undefined });
+    expect(env.VERCEL_GIT_COMMIT_SHA).toBeUndefined();
   });
 });

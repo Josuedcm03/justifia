@@ -6,19 +6,24 @@ import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 
 import { formatFileSize } from "@/app/(dashboard)/catalog/import/file-dropzone";
+import { FutureStartNotice } from "@/app/(dashboard)/requests/new/dates-recap";
 import { DiscardDialog } from "@/app/(dashboard)/requests/new/discard-dialog";
+import { FileOriginMark } from "@/app/(dashboard)/requests/new/file-origin-mark";
 import {
   BackLink,
   FieldErrors,
   StepShell,
+  errorValuesOf,
   errorsOf,
   invalidProps,
+  type ErrorValues,
 } from "@/app/(dashboard)/requests/new/form-field";
 import type { StepFlow } from "@/app/(dashboard)/requests/new/flow";
 import { ResubmitDialog } from "@/app/(dashboard)/requests/new/resubmit-dialog";
 import {
   FLOW_PATH,
   reviewEditHref,
+  startsAfterToday,
   stepHref,
 } from "@/app/(dashboard)/requests/new/steps";
 import { SubmitDialog } from "@/app/(dashboard)/requests/new/submit-dialog";
@@ -27,6 +32,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import type { EnrollmentGroup } from "@/lib/data/enrollment";
 import { CONSENT_VERSION } from "@/lib/intake/consent";
+import type { IntakeLimits } from "@/lib/parameters/derive";
 import type { FieldError } from "@/lib/validations/solicitud";
 
 type ReviewDraft = {
@@ -57,6 +63,7 @@ function Section({
   step,
   basePath,
   errors,
+  values,
   children,
 }: {
   id: string;
@@ -64,6 +71,7 @@ function Section({
   step: number;
   basePath: string;
   errors: readonly FieldError[];
+  values?: ErrorValues;
   children: ReactNode;
 }) {
   const t = useTranslations("intake.review");
@@ -86,7 +94,7 @@ function Section({
         </Link>
       </div>
       {children}
-      <FieldErrors id={id} errors={errors} />
+      <FieldErrors id={id} errors={errors} values={values} />
     </section>
   );
 }
@@ -103,6 +111,9 @@ export function ReviewStep({
   documents,
   degraded,
   flow,
+  previousDocumentIds,
+  today,
+  limits,
 }: {
   /** Set by the correction: resubmit replaces submit and discard of a draft. */
   flow?: StepFlow<"resubmit">;
@@ -111,6 +122,16 @@ export function ReviewStep({
   groups: readonly EnrollmentGroup[];
   documents: readonly ReviewDocument[];
   degraded: boolean;
+  /**
+   * In a correction, the ids of the returned version, so each file is marked
+   * "Anterior" or "Nuevo" (FE-16); null when it could not be read, and absent
+   * for a new request. Either way no mark is shown.
+   */
+  previousDocumentIds?: readonly number[] | null;
+  /** The Managua calendar day from the server; absent means no notice. */
+  today?: string;
+  /** The limits in force, which the error messages state (NP-17, A13). */
+  limits?: IntakeLimits;
 }) {
   const t = useTranslations("intake");
   const format = useFormatter();
@@ -128,6 +149,7 @@ export function ReviewStep({
   const notSet = t("review.notSet");
   const { causa, fechaInicio, fechaFin } = draft;
   const consentErrors = errorsOf(errors, "consent");
+  const values = errorValuesOf(limits);
 
   return (
     <StepShell
@@ -140,6 +162,8 @@ export function ReviewStep({
             <ResubmitDialog
               action={flow.actions.resubmit}
               onErrors={setErrors}
+              documents={documents}
+              previousDocumentIds={previousDocumentIds}
             />
           ) : (
             <>
@@ -161,6 +185,7 @@ export function ReviewStep({
         errors={errors.filter((e) =>
           ["causa", "fechaInicio", "fechaFin"].includes(e.field),
         )}
+        values={values}
       >
         <p className="text-sm break-words">
           {causa ? t(`causes.${causa}`) : notSet}
@@ -173,6 +198,12 @@ export function ReviewStep({
               })
             : notSet}
         </p>
+        {fechaInicio &&
+        fechaFin &&
+        today !== undefined &&
+        startsAfterToday({ from: fechaInicio }, today) ? (
+          <FutureStartNotice />
+        ) : null}
       </Section>
 
       <Section
@@ -183,6 +214,7 @@ export function ReviewStep({
         errors={errors.filter(
           (e) => e.field === "subjects" && e.asignaturaId === undefined,
         )}
+        values={values}
       >
         {degraded ? (
           <p
@@ -213,6 +245,7 @@ export function ReviewStep({
                   errors={errors.filter(
                     (e) => e.asignaturaId === g.asignaturaId,
                   )}
+                  values={values}
                 />
               </li>
             ))}
@@ -226,6 +259,7 @@ export function ReviewStep({
         step={3}
         basePath={basePath}
         errors={errorsOf(errors, "documents")}
+        values={values}
       >
         {documents.length === 0 ? (
           <p className="text-sm">{notSet}</p>
@@ -237,8 +271,14 @@ export function ReviewStep({
                   <span className="truncate text-sm" title={doc.nombreOriginal}>
                     {doc.nombreOriginal}
                   </span>
-                  <span className="text-muted-foreground text-xs">
-                    {formatFileSize(doc.tamanoBytes, locale)}
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-muted-foreground text-xs">
+                      {formatFileSize(doc.tamanoBytes, locale)}
+                    </span>
+                    <FileOriginMark
+                      documentId={doc.id}
+                      previousIds={previousDocumentIds}
+                    />
                   </span>
                 </span>
                 <a
@@ -297,13 +337,18 @@ export function ReviewStep({
               })}
             </Label>
           </div>
-          <FieldErrors id="review-consent" errors={consentErrors} />
+          <FieldErrors
+            id="review-consent"
+            errors={consentErrors}
+            values={values}
+          />
         </div>
       )}
 
       <FieldErrors
         id="review-form"
         errors={errors.filter((e) => !SECTION_FIELDS.includes(e.field))}
+        values={values}
       />
     </StepShell>
   );

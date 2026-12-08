@@ -10,6 +10,7 @@ import {
   renderIntl,
 } from "@/app/(dashboard)/requests/new/test-support";
 import type { Draft } from "@/lib/data/solicitudes";
+import { DEFAULT_PARAMETERS } from "@/lib/parameters/registry";
 
 // Task 6.11: pins for docs/design-system.md on the correction screens (tokens
 // only, the type scale, the spacing steps, the alert pattern, 44px targets, the
@@ -22,19 +23,32 @@ const {
   requireRole,
   getLiveDraft,
   getCorrectionReason,
+  getReturnedDocumentIds,
   listEnrollmentFailSoft,
 } = vi.hoisted(() => ({
   requireRole: vi.fn(),
   getLiveDraft: vi.fn(),
   getCorrectionReason: vi.fn(),
+  getReturnedDocumentIds: vi.fn(),
   listEnrollmentFailSoft: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/dal", () => ({ requireRole }));
 vi.mock("@/lib/data/solicitudes", () => ({ getLiveDraft }));
-vi.mock("@/lib/data/student-requests", () => ({ getCorrectionReason }));
+vi.mock("@/lib/data/student-requests", () => ({
+  getCorrectionReason,
+  getReturnedDocumentIds,
+}));
 vi.mock("@/lib/data/enrollment", () => ({ listEnrollmentFailSoft }));
 vi.mock("@/lib/intake/deps", () => ({ getIntakeDeps: () => ({}) }));
+// The loader is the only source of the limits the flow shows (NP-17, A11).
+vi.mock("@/lib/parameters/loader", () => ({
+  getNormativeParameters: async () => ({
+    values: DEFAULT_PARAMETERS,
+    fallback: [],
+    degraded: false,
+  }),
+}));
 vi.mock("next-intl/server", () => ({
   getTranslations: async (namespace: string) =>
     createTranslator({
@@ -195,6 +209,9 @@ beforeEach(() => {
   requireRole.mockReset().mockResolvedValue({ sub: "7", rol: "estudiante" });
   getLiveDraft.mockReset().mockResolvedValue(RETURNED);
   getCorrectionReason.mockReset().mockResolvedValue(LONG_REASON);
+  // An empty returned version: every file is marked "New", so the pins below
+  // also cover the marks (FE-16).
+  getReturnedDocumentIds.mockReset().mockResolvedValue([]);
   listEnrollmentFailSoft
     .mockReset()
     .mockResolvedValue({ data: [GROUP], degraded: false });

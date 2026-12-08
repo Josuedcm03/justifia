@@ -25,7 +25,11 @@ vi.mock("@/app/(dashboard)/review/[id]/remission-actions", () => ({
   attachSpecialFormatAction: vi.fn(),
 }));
 
-import { DeadlineBadge } from "@/app/(dashboard)/review/deadline-badge";
+import {
+  DeadlineBadge,
+  FIRST_DUE_ROW,
+  FirstDueMark,
+} from "@/app/(dashboard)/review/deadline-badge";
 import { DecisionDialog } from "@/app/(dashboard)/review/[id]/decision-dialog";
 import {
   ChangesSection,
@@ -37,6 +41,7 @@ import {
 import { RemissionSection } from "@/app/(dashboard)/review/[id]/remission-section";
 import { AbsenceReportsSection } from "@/app/(dashboard)/review/[id]/absence-reports-section";
 import { EscalateDialog } from "@/app/(dashboard)/review/[id]/escalate-dialog";
+import { AnswerBanner } from "@/app/(dashboard)/review/[id]/answer-banner";
 import { EscalationSection } from "@/app/(dashboard)/review/[id]/escalation-section";
 import { ReviewTabs } from "@/app/(dashboard)/review/review-tabs";
 
@@ -139,6 +144,21 @@ describe("design system: status pills (§2.5, §5 Badge, §7)", () => {
   );
 });
 
+describe("design system: first-due row (FE-2, §2.5, §7)", () => {
+  it("marks the row with a quiet accent bar and tint, never a pill or an alarm colour", () => {
+    expect(FIRST_DUE_ROW).toContain("border-l-4");
+    expect(FIRST_DUE_ROW).toContain("border-l-primary");
+    expect(FIRST_DUE_ROW).toContain("bg-primary/5");
+    expect(FIRST_DUE_ROW).not.toMatch(/warning|destructive|success|rounded/);
+  });
+
+  it("carries the words to assistive technology only, because colour never carries meaning", () => {
+    renderIntl(<FirstDueMark label="Due first" />);
+
+    expect(screen.getByText("Due first")).toHaveClass("sr-only");
+  });
+});
+
 describe("design system: cards and sections (§4.1, §5 Card)", () => {
   it("frames a section as a card: surface, 1px border, soft shadow, 12px radius, 24px padding", () => {
     renderIntl(
@@ -171,7 +191,6 @@ describe("design system: cards and sections (§4.1, §5 Card)", () => {
             reenviadaEn: null,
           } as never
         }
-        deadline={null}
       />,
     );
 
@@ -421,6 +440,7 @@ describe("design system: 360px (RNF-11, §4.3)", () => {
         ]}
         revisions={[]}
         retired={[]}
+        escalations={0}
       />,
     );
 
@@ -600,7 +620,11 @@ describe("design system: remission section and special-format mark (§2.5, §5 B
           { ...base, id: 1, estado: "bloqueada", motivoCodigo: null },
         ]}
         unassigned={[]}
-        specialFormat={{ solicitudId: 12, attached: null }}
+        specialFormat={{
+          solicitudId: 12,
+          attached: null,
+          maxDocumentBytes: 10_485_760,
+        }}
       />,
     );
 
@@ -630,6 +654,7 @@ describe("design system: remission section and special-format mark (§2.5, §5 B
         specialFormat={{
           solicitudId: 12,
           attached: { id: 30, nombreOriginal: "formato-firmado.pdf" },
+          maxDocumentBytes: 10_485_760,
         }}
       />,
     );
@@ -779,6 +804,37 @@ describe("design system: escalation and report screens (§2.5, §5 Badge, Dialog
     expect(
       screen.getByRole("heading", { level: 2, name: esc.section.title }),
     ).toHaveClass("text-headline");
+  });
+
+  it("frames the answer banner as a card with the callout tokens, the headline title and a 44px link", () => {
+    renderIntl(
+      <AnswerBanner
+        answer={{
+          text: "Verified.",
+          authorName: "Marta Gomez",
+          answeredAt: new Date("2026-10-09T21:00:00Z"),
+        }}
+      />,
+    );
+
+    const banner = screen.getByRole("region", {
+      name: messages.en.review.detail.answerBanner.title,
+    });
+    expect(banner).toHaveClass(
+      "bg-primary/5",
+      "border-l-primary",
+      "shadow-soft",
+      "rounded-xl",
+      "p-6",
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Coordination answer" }),
+    ).toHaveClass("text-headline");
+    expect(
+      screen.getByRole("link", {
+        name: messages.en.review.detail.answerBanner.link,
+      }),
+    ).toHaveClass("min-h-11");
   });
 
   it("draws the escalate trigger as a 44px outline button and the confirm as the primary action", async () => {

@@ -272,3 +272,69 @@ describe("TableToolbar count and filter (DT-TOOL-1, DT-PEND-1)", () => {
     expect(field()).toHaveClass("h-11");
   });
 });
+
+describe("TableToolbar search icon and extra selects", () => {
+  it("draws a decorative search icon inside the search field", () => {
+    renderToolbar();
+
+    const icon = field().parentElement?.querySelector("svg.lucide-search");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+  });
+
+  const SELECTS = [
+    {
+      name: "carrera",
+      label: "Career",
+      value: "",
+      options: [
+        { value: "", label: "All" },
+        { value: "Derecho", label: "Derecho" },
+      ],
+    },
+    {
+      name: "plazo",
+      label: "Deadline",
+      value: "vencida",
+      options: [
+        { value: "", label: "All" },
+        { value: "vencida", label: "Overdue" },
+      ],
+    },
+  ];
+
+  it("renders each select with its label and current value", () => {
+    renderToolbar({ selects: SELECTS });
+
+    expect(screen.getByLabelText("Career")).toHaveValue("");
+    expect(screen.getByLabelText("Deadline")).toHaveValue("vencida");
+    expect(
+      within(screen.getByLabelText("Career")).getAllByRole("option"),
+    ).toHaveLength(2);
+  });
+
+  it("hands the select values to the href builder on submit", async () => {
+    const hrefFor = vi.fn(() => "/x");
+    renderToolbar({ selects: SELECTS, hrefFor });
+
+    await userEvent.type(field(), "ana{Enter}");
+
+    expect(hrefFor).toHaveBeenCalledWith("ana", {
+      carrera: "",
+      plazo: "vencida",
+    });
+  });
+
+  it("submits as soon as a select changes", async () => {
+    const hrefFor = vi.fn(() => "/x");
+    renderToolbar({ selects: SELECTS, hrefFor });
+
+    await userEvent.selectOptions(screen.getByLabelText("Career"), "Derecho");
+
+    expect(hrefFor).toHaveBeenCalledWith("", {
+      carrera: "Derecho",
+      plazo: "vencida",
+    });
+    expect(listNavigation.navigate).toHaveBeenCalledWith("/x", "push");
+  });
+});

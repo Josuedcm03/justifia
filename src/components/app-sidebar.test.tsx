@@ -75,7 +75,7 @@ const CURRENT_MARKER =
 function sidebarTree(rol: RolUsuario, nombre = "Ana Perez") {
   return (
     <SidebarProvider>
-      <AppSidebar rol={rol} nombre={nombre} />
+      <AppSidebar rol={rol} nombre={nombre} version="local" />
     </SidebarProvider>
   );
 }
@@ -142,8 +142,10 @@ describe("AppSidebar", () => {
       [
         "/catalog/asignaturas",
         "/catalog/docentes",
+        "/catalog/inscripciones",
         "/catalog/import",
         "/users",
+        "/parameters",
       ],
     ],
   ] as const)(
@@ -247,8 +249,10 @@ describe("AppSidebar", () => {
         "/review",
         "/catalog/asignaturas",
         "/catalog/docentes",
+        "/catalog/inscripciones",
         "/catalog/import",
         "/users",
+        "/parameters",
         "/settings",
       ],
     ],
@@ -378,6 +382,75 @@ describe("AppSidebar catalog import item (CEI: Only secretaria may import)", () 
   );
 });
 
+describe("AppSidebar Inscripciones item (BS-NAV-4, RF-12 a)", () => {
+  it.each([
+    ["es", "Inscripciones"],
+    ["en", "Enrollments"],
+  ] as const)(
+    "offers secretaria the %s link to its page with prefetch disabled",
+    (locale, name) => {
+      env.locale = locale;
+      renderSidebar("secretaria");
+
+      // The group is collapsed here, and its trigger label differs per locale.
+      const link = screen.getByRole("link", { name, hidden: true });
+
+      expect(link).toHaveAttribute("href", "/catalog/inscripciones");
+      expect(link).toHaveAttribute("data-prefetch", "false");
+    },
+  );
+
+  it.each(["administrador", "coordinacion", "docente", "estudiante"] as const)(
+    "hides the Inscripciones item and its link from %s",
+    (rol) => {
+      renderSidebar(rol);
+
+      expect(screen.queryByText("Inscripciones")).not.toBeInTheDocument();
+      expect(
+        document.querySelector('a[href="/catalog/inscripciones"]'),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps the student's Inscripción entry distinct from the staff entry", () => {
+    renderSidebar("estudiante");
+
+    expect(screen.getByRole("link", { name: "Inscripción" })).toHaveAttribute(
+      "href",
+      "/enrollment",
+    );
+    expect(screen.queryByRole("link", { name: "Inscripciones" })).toBeNull();
+  });
+
+  it.each(["/catalog/inscripciones", "/catalog/inscripciones/assign"])(
+    "marks only Inscripciones current on %s, and opens the group",
+    (pathname) => {
+      env.pathname = pathname;
+      renderSidebar("secretaria");
+
+      const marked = document.querySelectorAll("[aria-current]");
+
+      expect(marked).toHaveLength(1);
+      expect(marked[0]).toHaveTextContent("Inscripciones");
+      expect(marked[0]).toHaveClass(CURRENT_MARKER);
+      expect(getTrigger()).toHaveAttribute("aria-expanded", "true");
+    },
+  );
+
+  it("marks only Asignaturas current on /catalog/asignaturas, never Inscripciones", () => {
+    env.pathname = "/catalog/asignaturas";
+    renderSidebar("secretaria");
+
+    expect(screen.getByRole("link", { name: "Asignaturas" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.getByRole("link", { name: "Inscripciones" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+});
+
 describe("AppSidebar Asignaturas item (CM-NAV-1)", () => {
   it.each(["administrador", "coordinacion", "secretaria"] as const)(
     "links Asignaturas to its own list page for %s",
@@ -420,6 +493,7 @@ describe("AppSidebar Asignaturas item (CM-NAV-1)", () => {
     ["/catalog/asignaturas/3/grupos/new", "Asignaturas"],
     ["/catalog/asignaturas/3/grupos/5/edit", "Asignaturas"],
     ["/catalog/docentes", "Docentes"],
+    ["/catalog/docentes/7/edit", "Docentes"],
   ])(
     "marks exactly one item current on %s, and it is %s",
     (pathname, current) => {
@@ -436,12 +510,17 @@ describe("AppSidebar Asignaturas item (CM-NAV-1)", () => {
 
 describe("AppSidebar has no Grupos destination (CM-NAV-1)", () => {
   it.each(["administrador", "coordinacion", "secretaria"] as const)(
-    "offers %s exactly Asignaturas and Docentes among the catalog pages",
+    "offers %s exactly Asignaturas and Docentes among the catalog list pages",
     (rol) => {
       renderSidebar(rol);
 
+      // Import and Inscripciones are not catalog lists; they have their own
+      // describe blocks.
       const catalogHrefs = groupHrefs().filter(
-        (href) => href?.startsWith("/catalog/") && href !== "/catalog/import",
+        (href) =>
+          href?.startsWith("/catalog/") &&
+          href !== "/catalog/import" &&
+          href !== "/catalog/inscripciones",
       );
 
       expect(catalogHrefs).toEqual([
@@ -545,6 +624,35 @@ describe("AppSidebar Docentes item (CM-NAV-1)", () => {
     expect(screen.getByRole("link", { name: "Docentes" })).not.toHaveAttribute(
       "aria-current",
     );
+  });
+
+  // docente-maintenance DM-1 "The menu is unchanged". Characterization of the
+  // prefix rule (no code change): cannot be RED. It was proved by narrowing
+  // `isCurrentPath` to an exact match, which failed this case, and restoring it.
+  it("shows the same items on a docente edit page as on the list, with Docentes current and Asignaturas not", () => {
+    const hrefs = () =>
+      Array.from(document.querySelectorAll("a[href]")).map((a) =>
+        a.getAttribute("href"),
+      );
+    env.pathname = "/catalog/docentes";
+    renderSidebar("secretaria");
+    const onList = hrefs();
+    cleanup();
+
+    env.pathname = "/catalog/docentes/7/edit";
+    renderSidebar("secretaria");
+
+    expect(hrefs()).toEqual(onList);
+    expect(onList).toContain("/catalog/docentes");
+    expect(document.querySelectorAll("[aria-current]")).toHaveLength(1);
+    const docentes = screen.getByRole("link", { name: "Docentes" });
+    expect(docentes).toHaveAttribute("aria-current", "page");
+    expect(docentes).toHaveAttribute("data-active");
+    expect(docentes).toHaveClass(CURRENT_MARKER);
+    expect(
+      screen.getByRole("link", { name: "Asignaturas" }),
+    ).not.toHaveAttribute("aria-current");
+    expect(getTrigger()).toHaveAttribute("aria-expanded", "true");
   });
 
   it("opens the group when landing on the Docentes route", () => {
@@ -677,6 +785,10 @@ describe("AppSidebar Administración group trigger", () => {
 
     await user.tab();
 
+    expect(screen.getByRole("link", { name: "Inscripciones" })).toHaveFocus();
+
+    await user.tab();
+
     expect(
       screen.getByRole("link", { name: "Carga de catálogo" }),
     ).toHaveFocus();
@@ -788,6 +900,7 @@ describe("AppSidebar copy (both locales)", () => {
         group: "Administración",
         catalogImport: "Carga de catálogo",
         users: "Usuarios",
+        parameters: "Parámetros normativos",
         settings: "Configuración",
       },
     ],
@@ -799,6 +912,7 @@ describe("AppSidebar copy (both locales)", () => {
         group: "Administration",
         catalogImport: "Catalog import",
         users: "Users",
+        parameters: "Normative parameters",
         settings: "Settings",
       },
     ],
@@ -821,6 +935,9 @@ describe("AppSidebar copy (both locales)", () => {
       "href",
       "/users",
     );
+    expect(
+      screen.getByRole("link", { name: labels.parameters }),
+    ).toHaveAttribute("href", "/parameters");
   });
 });
 
@@ -857,7 +974,14 @@ describe("AppSidebar entries per role (BS-NAV-1, table-driven)", () => {
     [
       "secretaria",
       ["Panel", "Revisión de solicitudes", "Administración", "Configuración"],
-      ["Asignaturas", "Docentes", "Carga de catálogo", "Usuarios"],
+      [
+        "Asignaturas",
+        "Docentes",
+        "Inscripciones",
+        "Carga de catálogo",
+        "Usuarios",
+        "Parámetros normativos",
+      ],
     ],
   ] as const)(
     "shows %s the top level %j and the group children %j, in order",
@@ -1103,5 +1227,38 @@ describe("AppSidebar identity block (BS-NAV-2)", () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+});
+
+describe("AppSidebar version (U-02)", () => {
+  function getFooter() {
+    return within(
+      document.querySelector('[data-sidebar="footer"]') as HTMLElement,
+    );
+  }
+
+  it.each([
+    ["es", esMessages.nav.version],
+    ["en", enMessages.nav.version],
+  ] as const)("shows the deployed commit in the footer (%s)", (l, label) => {
+    env.locale = l;
+    render(
+      <SidebarProvider>
+        <AppSidebar rol="estudiante" nombre="Ana Perez" version="afe022e" />
+      </SidebarProvider>,
+    );
+
+    expect(getFooter().getByText(label)).toBeInTheDocument();
+    expect(getFooter().getByText("afe022e")).toBeInTheDocument();
+  });
+
+  it("shows local when no commit is deployed", () => {
+    render(
+      <SidebarProvider>
+        <AppSidebar rol="estudiante" nombre="Ana Perez" version="local" />
+      </SidebarProvider>,
+    );
+
+    expect(getFooter().getByText("local")).toBeInTheDocument();
   });
 });

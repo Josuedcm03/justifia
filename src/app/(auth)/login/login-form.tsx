@@ -8,12 +8,20 @@ import { loginAction, type LoginState } from "@/app/(auth)/login/actions";
 import { AuthCard } from "@/components/auth-card";
 import { PasswordInput } from "@/components/password-input";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 const initialState: LoginState = { error: null };
 
-export function LoginForm({ next }: { next: string }) {
+export function LoginForm({
+  next,
+  registrationOpen,
+}: {
+  next: string;
+  /** Whether student self-registration is open (`REGISTRATION_OPEN`). */
+  registrationOpen: boolean;
+}) {
   const t = useTranslations("auth.login");
   const tCommon = useTranslations("common");
   const [state, formAction, isPending] = useActionState(
@@ -39,6 +47,8 @@ export function LoginForm({ next }: { next: string }) {
             id="login"
             name="login"
             autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             autoFocus
             required
             aria-invalid={state.error ? true : undefined}
@@ -60,6 +70,11 @@ export function LoginForm({ next }: { next: string }) {
           />
         </div>
 
+        <label className="text-foreground -my-1.5 flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm select-none">
+          <Checkbox name="mantener" />
+          {t("keepSession")}
+        </label>
+
         {state.error ? (
           <p
             id="login-error"
@@ -76,18 +91,20 @@ export function LoginForm({ next }: { next: string }) {
         </Button>
       </form>
 
-      <div className="border-border flex flex-col gap-4 border-t pt-6 text-center">
-        <p className="text-muted-foreground text-sm">{t("isStudent")}</p>
-        <Link
-          href="/register"
-          className={buttonVariants({
-            variant: "outline",
-            className: "w-full",
-          })}
-        >
-          {t("registerLink")}
-        </Link>
-      </div>
+      {registrationOpen ? (
+        <div className="border-border flex flex-col gap-4 border-t pt-6 text-center">
+          <p className="text-muted-foreground text-sm">{t("isStudent")}</p>
+          <Link
+            href="/register"
+            className={buttonVariants({
+              variant: "outline",
+              className: "w-full",
+            })}
+          >
+            {t("registerLink")}
+          </Link>
+        </div>
+      ) : null}
     </AuthCard>
   );
 }

@@ -20,6 +20,7 @@ import {
 
 import { effectiveClockStart } from "@/db/clock-start";
 import type { GrupoOrigen } from "@/lib/catalog/origen";
+import { TIPOS_DOCUMENTO, type TipoDocumento } from "@/lib/document-data/types";
 import {
   EXTRACTION_ERRORS,
   EXTRACTION_STATES,
@@ -36,7 +37,6 @@ import {
   type EscalationNoticeReason,
   type EscalationNoticeState,
 } from "@/lib/intake/escalation";
-import { MAX_DOCUMENT_BYTES } from "@/lib/intake/limits";
 import { RETURN_REASONS } from "@/lib/intake/return-reasons";
 import { ESTADOS_SOLICITUD } from "@/lib/intake/states";
 import {
@@ -140,11 +140,19 @@ export const usuario = pgTable(
     creadoEn: timestamp("CreadoEn", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // RNF-04, RN-27: the instant the retention run anonymized the account;
+    // NULL while the account is live (data-retention, DR-3).
+    canceladoEn: timestamp("CanceladoEn", { withTimezone: true }),
   },
   (t) => [
     check(
       "CK_Usuario_Ambito",
       sql`${t.facultadId} IS NULL OR ${t.carreraId} IS NULL`,
+    ),
+    // A cancelled account is inactive and holds no unique personal value (D7).
+    check(
+      "CK_Usuario_Cancelado",
+      sql`${t.canceladoEn} IS NULL OR (NOT ${t.activo} AND ${t.correo} IS NULL AND ${t.telefono} IS NULL AND ${t.cif} IS NULL)`,
     ),
   ],
 );
@@ -294,6 +302,9 @@ export const solicitud = pgTable(
     estudianteCif: varchar("EstudianteCif", { length: 20 }),
     estudianteCarrera: varchar("EstudianteCarrera", { length: 160 }),
     estudianteCorreo: varchar("EstudianteCorreo", { length: 160 }),
+    // RNF-04, RN-27: set when the student's account is cancelled and this
+    // snapshot is redacted (data-retention, DR-4); NULL otherwise.
+    canceladaEn: timestamp("CanceladaEn", { withTimezone: true }),
     creadoEn: timestamp("CreadoEn", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -411,11 +422,24 @@ export const documentoRespaldo = pgTable(
     // (validation-signals, RN-26). Internal: never shown, never updated, kept
     // on retirement. NULL for staff uploads and documents from before 0013.
     huellaSha256: char("HuellaSha256", { length: 64 }),
+    // The three marks a secretary records by hand (manual-document-data, RF-14
+    // b, d; Anexo D, D11). NULL means "not registered yet", which the RN-11,
+    // RN-12 and RN-13 signals tell apart from "No". Written only by
+    // `src/lib/data/document-data.ts`.
+    tipoDocumento: varchar("TipoDocumento", {
+      length: 40,
+    }).$type<TipoDocumento>(),
+    tieneFirma: boolean("TieneFirma"),
+    tieneSello: boolean("TieneSello"),
     creadoEn: timestamp("CreadoEn", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (t) => [
+    check(
+      "CK_Documento_TipoDocumento",
+      sql`${t.tipoDocumento} IS NULL OR ${t.tipoDocumento} IN (${inList(TIPOS_DOCUMENTO)})`,
+    ),
     check(
       "CK_Documento_Retiro",
       sql`${t.retiradoEn} IS NULL OR ${t.estado} = 'valido'`,
@@ -426,7 +450,7 @@ export const documentoRespaldo = pgTable(
     ),
     check(
       "CK_Documento_Tamano",
-      sql`${t.tamanoBytes} > 0 AND ${t.tamanoBytes} <= ${sql.raw(String(MAX_DOCUMENT_BYTES))}`,
+      sql`${t.tamanoBytes} > 0 AND ${t.tamanoBytes} <= 10485760`,
     ),
     check("CK_Documento_Estado", sql`${t.estado} IN ('pendiente', 'valido')`),
     check(
@@ -687,12 +711,14 @@ export type NuevoReporteInasistencia = typeof reporteInasistencia.$inferInsert;
 
 /**
  * Escalamiento — one escalation to the career coordination and its own
- * notification outbox (escalation, ES-1). Two escalation motives and one
- * notice kind share the table: a `sospecha_documento` or a `caso_especial` (E18)
- * moves the request to `en_revision_coordinacion` and is answered by the
- * coordination; an `exceso_inasistencias` is informational and leaves the
- * request `aprobada`. The career is never stored: it is the
- * student's live `CarreraId` (ES-3). The outbox columns mirror `Remision`; after
+ * notification outbox (escalation, ES-1). Three escalation motives and one
+ * notice kind share the table: a `sospecha_documento`, a `caso_especial` or an
+ * `otro` (E18, FE-9) moves the request to `en_revision_coordinacion` and is
+ * answered by the coordination; an `exceso_inasistencias` is informational and
+ * leaves the request `aprobada`. The CHECKs and the open-escalation index
+ * render from `ESCALATION_KINDS` and `ESCALATION_REASONS`, so adding a motive
+ * there needs a migration that recreates them. The career is never stored: it
+ * is the student's live `CarreraId` (ES-3). The outbox columns mirror `Remision`; after
  * creation only `src/lib/data/escalamiento.ts` writes them (structural test).
  * No cascade: a decided request is never deleted.
  */
@@ -878,3 +904,83 @@ export const extraccionDocumento = pgTable(
 
 export type ExtraccionDocumento = typeof extraccionDocumento.$inferSelect;
 export type NuevaExtraccionDocumento = typeof extraccionDocumento.$inferInsert;
+
+/**
+ * DocumentoDatoManual — the data a secretary typed for one supporting document
+ * (manual-document-data, RF-14 a; A2): name, issuer, issue date and rest
+ * period. One row per document, created only when some value was entered and
+ * deleted when the last one is cleared, so a non-null column always means
+ * "entered manually" and wins over the extracted value at read time (RN-24).
+ * It is a separate table because `ExtraccionDocumento` may have no row for a
+ * document and `CK_Extraccion_Datos` forbids data outside `completada`.
+ * The rest period holds dates only; the days are derived in code. Not
+ * append-only, so every write goes through `src/lib/data/document-data.ts`
+ * (pinned by a structural test). The row follows its document on delete, so
+ * the retention run never names this table (RNF-04, RN-27).
+ */
+export const documentoDatoManual = pgTable(
+  "DocumentoDatoManual",
+  {
+    documentoId: bigint("DocumentoId", { mode: "number" })
+      .primaryKey()
+      .references(() => documentoRespaldo.id, { onDelete: "cascade" }),
+    nombreEstudiante: varchar("NombreEstudiante", { length: 160 }),
+    emisor: varchar("Emisor", { length: 200 }),
+    fechaEmision: date("FechaEmision", { mode: "string" }),
+    reposoDesde: date("ReposoDesde", { mode: "string" }),
+    reposoHasta: date("ReposoHasta", { mode: "string" }),
+    registradoPorId: bigint("RegistradoPorId", { mode: "number" })
+      .notNull()
+      .references(() => usuario.id),
+    actualizadoEn: timestamp("ActualizadoEn", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    // Both dates or neither, and from <= to.
+    check(
+      "CK_DatoManual_Reposo",
+      sql`(${t.reposoDesde} IS NULL) = (${t.reposoHasta} IS NULL) AND (${t.reposoHasta} IS NULL OR ${t.reposoHasta} >= ${t.reposoDesde})`,
+    ),
+    // No blank text: an empty entry is stored as no value (D8).
+    check(
+      "CK_DatoManual_Texto",
+      sql`(${t.nombreEstudiante} IS NULL OR btrim(${t.nombreEstudiante}) <> '') AND (${t.emisor} IS NULL OR btrim(${t.emisor}) <> '')`,
+    ),
+    // A row exists only while some value is entered. The rest period counts
+    // through its start, because CK_DatoManual_Reposo ties the two dates.
+    check(
+      "CK_DatoManual_NoVacio",
+      sql`${t.nombreEstudiante} IS NOT NULL OR ${t.emisor} IS NOT NULL OR ${t.fechaEmision} IS NOT NULL OR ${t.reposoDesde} IS NOT NULL`,
+    ),
+  ],
+);
+
+export type DocumentoDatoManual = typeof documentoDatoManual.$inferSelect;
+export type NuevoDocumentoDatoManual = typeof documentoDatoManual.$inferInsert;
+
+/**
+ * Normative parameters (RNF-14, NP-1), exactly the table of thesis Annex D
+ * Table D19: no version, author or timestamp column, because who changed what
+ * and when is the audit log's job. One row per key and effective date; the row
+ * in force is the latest `VigenteDesde` not after today. The key is one of the
+ * closed registry (`src/lib/parameters/registry.ts`); `Valor` holds an integer,
+ * an array or an object, validated by the key's schema on every read and write.
+ */
+export const parametroNormativo = pgTable(
+  "ParametroNormativo",
+  {
+    id: bigint("Id", { mode: "number" })
+      .generatedAlwaysAsIdentity()
+      .primaryKey(),
+    clave: varchar("Clave", { length: 60 }).notNull(),
+    valor: jsonb("Valor").notNull(),
+    vigenteDesde: date("VigenteDesde", { mode: "string" }).notNull(),
+  },
+  (t) => [
+    unique("UQ_ParametroNormativo_Clave_Vigencia").on(t.clave, t.vigenteDesde),
+  ],
+);
+
+export type ParametroNormativo = typeof parametroNormativo.$inferSelect;
+export type NuevoParametroNormativo = typeof parametroNormativo.$inferInsert;
