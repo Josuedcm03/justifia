@@ -130,7 +130,7 @@ las reglas.
 ```mermaid
 flowchart LR
     UI["Interfaz web<br/>Next.js App Router"] --> D
-    CRON["Vercel Cron<br/>reintentos diarios"] --> D
+    CRON["Vercel Cron<br/>tareas diarias"] --> D
     subgraph D["Dominio · src/lib"]
         direction TB
         D1["Ingesta y revisión"]
@@ -143,17 +143,17 @@ flowchart LR
     D -. puerto .-> MAIL["Resend<br/>correo"]
 ```
 
-| Capa          | Tecnología                                                              |
-| ------------- | ----------------------------------------------------------------------- |
-| Aplicación    | Next.js 16 (App Router), React 19, TypeScript 5                         |
-| Interfaz      | Tailwind CSS 4, shadcn/ui, Base UI, TanStack Table, next-intl (es / en) |
-| Datos         | PostgreSQL en Neon, Drizzle ORM, validación con Zod                     |
-| Autenticación | Sesiones JWT con `jose` en cookie httpOnly, contraseñas con bcrypt      |
-| Documentos    | Vercel Blob privado, `sharp` y `unpdf` para preparar las imágenes       |
-| Extracción    | NuExtract3 (Apache 2.0) sobre llama.cpp, desplegado en Modal con GPU    |
-| Correo        | Resend                                                                  |
-| Pruebas       | Vitest, Testing Library                                                 |
-| Despliegue    | Vercel, con dos tareas programadas en Vercel Cron                       |
+| Capa          | Tecnología                                                                             |
+| ------------- | -------------------------------------------------------------------------------------- |
+| Aplicación    | Next.js 16 (App Router), React 19, TypeScript 5                                        |
+| Interfaz      | Tailwind CSS 4, shadcn/ui, Base UI, TanStack Table, next-intl (es / en)                |
+| Datos         | PostgreSQL en Neon, Drizzle ORM, validación con Zod                                    |
+| Autenticación | Sesiones JWT con `jose` en cookie httpOnly, contraseñas con bcrypt                     |
+| Documentos    | Vercel Blob privado, `sharp` y `unpdf` para preparar las imágenes                      |
+| Extracción    | NuExtract3 (Apache 2.0) sobre llama.cpp, desplegado en Modal con GPU                   |
+| Correo        | Resend                                                                                 |
+| Pruebas       | Vitest, Testing Library                                                                |
+| Despliegue    | Vercel; Vercel Cron corre a diario los reintentos, la retención de datos y el respaldo |
 
 <details>
 <summary>Estructura del repositorio</summary>
@@ -199,6 +199,8 @@ npm run dev                 # http://localhost:3000
 | `EXTRACTION_API_URL`, `EXTRACTION_API_KEY` | Servidor de NuExtract3                                        |
 | `RESEND_API_KEY`, `MAIL_FROM`              | Envío de correos                                              |
 | `APP_BASE_URL`, `CRON_SECRET`              | Enlaces en los correos y protección de las tareas programadas |
+| `BACKUP_BLOB_READ_WRITE_TOKEN`             | Respaldo diario en un almacén separado                        |
+| `REGISTRATION_OPEN`                        | Abre el autorregistro de estudiantes                          |
 
 La [guía de instalación](docs/setup-local.md) explica cómo levantar el
 servidor del modelo con Docker y una GPU, o sin GPU.
