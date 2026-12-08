@@ -5,6 +5,7 @@ import {
   createFakeDocumentStore,
   createFakeMailSender,
 } from "@/lib/intake/fakes";
+import type { MailAttachment, MailMessage } from "@/lib/intake/ports";
 import { MAX_REMISSION_ATTACHMENT_BYTES } from "@/lib/remission/limits";
 
 vi.mock("server-only", () => ({}));
@@ -36,6 +37,11 @@ const NOW = new Date("2026-10-19T15:00:00.000Z");
 const ACTOR = 20;
 const PDF = [0x25, 0x50, 0x44, 0x46];
 const PNG = [0x89, 0x50, 0x4e, 0x47];
+
+/** The request documents of a sent message, without the inline brand image. */
+function documentsOf(message: MailMessage): readonly MailAttachment[] {
+  return message.attachments.filter((a) => a.contentId === undefined);
+}
 
 const clase = {
   asignaturaId: 10,
@@ -127,10 +133,28 @@ describe("dispatchRemission (TR-7)", () => {
       expect(message.cc).toEqual(["estudiante@uam.edu.ni"]);
       expect(message.subject).toBe("Justificar la inasistencia de Carlos Ruiz");
       expect(message.idempotencyKey).toMatch(/^remision-31-[0-9a-f]{16}$/);
-      expect(message.attachments).toHaveLength(1);
-      expect(message.attachments[0].filename).toBe("constancia.pdf");
-      expect(message.attachments[0].contentType).toBe("application/pdf");
-      expect([...message.attachments[0].content]).toEqual(PDF);
+      const documents = documentsOf(message);
+      expect(documents).toHaveLength(1);
+      expect(documents[0].filename).toBe("constancia.pdf");
+      expect(documents[0].contentType).toBe("application/pdf");
+      expect([...documents[0].content]).toEqual(PDF);
+    });
+
+    it("sends the HTML part with the inline brand image after the documents", async () => {
+      const { deps, mail } = setup();
+
+      await dispatchRemission(31, trigger, deps);
+
+      const [message] = mail.sent;
+      expect(message.text).toContain("Gracias de antemano.");
+      expect(message.html).toContain('src="cid:uam-fia-logo"');
+      expect(message.html).toContain("constancia.pdf");
+      expect(message.attachments.map((a) => [a.filename, a.contentId])).toEqual(
+        [
+          ["constancia.pdf", undefined],
+          ["uam-fia-logo.png", "uam-fia-logo"],
+        ],
+      );
     });
 
     it("completes as enviada with the provider id, the attachment count and the actor", async () => {
@@ -173,7 +197,7 @@ describe("dispatchRemission (TR-7)", () => {
       await dispatchRemission(31, trigger, deps);
 
       expect(
-        mail.sent[0].attachments.map((a) => [a.filename, a.contentType]),
+        documentsOf(mail.sent[0]).map((a) => [a.filename, a.contentType]),
       ).toEqual([
         ["constancia.pdf", "application/pdf"],
         ["b.png", "image/png"],
@@ -204,7 +228,7 @@ describe("dispatchRemission (TR-7)", () => {
 
       await dispatchRemission(31, trigger, deps);
 
-      expect(mail.sent[0].attachments.map((a) => a.filename)).toEqual([
+      expect(documentsOf(mail.sent[0]).map((a) => a.filename)).toEqual([
         "formato-firmado.pdf",
       ]);
     });
@@ -228,7 +252,7 @@ describe("dispatchRemission (TR-7)", () => {
 
       await dispatchRemission(31, trigger, deps);
 
-      expect(mail.sent[0].attachments.map((a) => a.filename)).toEqual([
+      expect(documentsOf(mail.sent[0]).map((a) => a.filename)).toEqual([
         "constancia.pdf",
       ]);
     });
