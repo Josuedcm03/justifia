@@ -1024,6 +1024,22 @@
       "sessions": 0,
       "memories": 3,
       "prompts": 0
+    },
+    {
+      "id": "228d2e32",
+      "created_by": "Arnia",
+      "created_at": "2026-11-17T03:20:41Z",
+      "sessions": 1,
+      "memories": 13,
+      "prompts": 0
+    },
+    {
+      "id": "469c79a9",
+      "created_by": "Arnia",
+      "created_at": "2026-12-08T05:28:03Z",
+      "sessions": 1,
+      "memories": 195,
+      "prompts": 0
     }
   ]
 }
